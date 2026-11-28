@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Lancamento } from "@/lib/dados/repositorio";
-import { resumir } from "./resumo";
+import { sorteador } from "../../tests/sorteio";
+import { agruparPorDia, resumir } from "./resumo";
 
 let sequencia = 0;
 function lancamento(dados: Partial<Lancamento>): Lancamento {
@@ -82,5 +83,62 @@ describe("resumir", () => {
     const resumo = resumir([lancamento({ tipo: "receita", valorCentavos: 100_000 })]);
     expect(resumo.porCategoria).toEqual([]);
     expect(resumo.porPessoa).toEqual([]);
+  });
+});
+
+describe("agruparPorDia", () => {
+  it("mês sem lançamento: nenhum dia", () => {
+    expect(agruparPorDia([])).toEqual([]);
+  });
+
+  it("um grupo por dia, do mais recente para o mais antigo; dentro do dia, a ordem que veio", () => {
+    const dia20a = lancamento({ data: "2026-11-20", valorCentavos: 5_000 });
+    const dia20b = lancamento({ data: "2026-11-20", valorCentavos: 1_990 });
+    const dia3 = lancamento({ data: "2026-11-03", valorCentavos: 12_000 });
+    expect(agruparPorDia([dia20a, dia3, dia20b])).toEqual([
+      { data: "2026-11-20", despesasCentavos: 6_990, lancamentos: [dia20a, dia20b] },
+      { data: "2026-11-03", despesasCentavos: 12_000, lancamentos: [dia3] },
+    ]);
+  });
+
+  it("o gasto do dia segue a regra do total: receita e despesa prevista aparecem, mas não somam", () => {
+    const [dia] = agruparPorDia([
+      lancamento({ valorCentavos: 5_000 }),
+      lancamento({ tipo: "receita", valorCentavos: 350_000 }),
+      lancamento({ status: "previsto", valorCentavos: 21_800 }),
+    ]);
+    expect(dia.despesasCentavos).toBe(5_000);
+    expect(dia.lancamentos).toHaveLength(3);
+  });
+});
+
+describe("os totais fecham entre si, centavo por centavo", () => {
+  it.each([1, 2, 3, 42, 2026])("mês sorteado com a semente %i", (semente) => {
+    const sorteio = sorteador(semente);
+    const mes = Array.from({ length: 400 }, () =>
+      lancamento({
+        tipo: sorteio.um(["despesa", "despesa", "despesa", "receita"] as const),
+        status: sorteio.um(["pago", "pago", "pago", "previsto"] as const),
+        // Centavos quebrados de todo tipo, e de vez em quando um valor enorme
+        valorCentavos: sorteio.inteiro(0, 20) === 0 ? sorteio.inteiro(1, 1_000_000_000) : sorteio.inteiro(1, 99_999),
+        data: `2026-11-${String(sorteio.inteiro(1, 30)).padStart(2, "0")}`,
+        categoriaId: sorteio.um(["mercado", "delivery", "saude", "transporte"]),
+        pagoPor: sorteio.um(["ana", "bia", null]),
+      }),
+    );
+
+    const resumo = resumir(mes);
+    const dias = agruparPorDia(mes);
+    const somar = (valores: number[]) => valores.reduce((total, valor) => total + valor, 0);
+    const despesasPagas = somar(
+      mes.filter((l) => l.tipo === "despesa" && l.status === "pago").map((l) => l.valorCentavos),
+    );
+
+    expect(resumo.despesasCentavos).toBe(despesasPagas);
+    expect(somar(dias.map((dia) => dia.despesasCentavos))).toBe(resumo.despesasCentavos);
+    expect(somar(resumo.porCategoria.map((c) => c.totalCentavos))).toBe(resumo.despesasCentavos);
+    expect(somar(resumo.porPessoa.map((p) => p.totalCentavos))).toBe(resumo.despesasCentavos);
+    // Nenhum lançamento some nem se repete na lista por dia
+    expect(dias.flatMap((dia) => dia.lancamentos.map((l) => l.id)).sort()).toEqual(mes.map((l) => l.id).sort());
   });
 });

@@ -26,6 +26,20 @@ export interface Resumo {
   porPessoa: TotalPorPessoa[];
 }
 
+export interface Dia {
+  /** `AAAA-MM-DD`. */
+  data: string;
+  /** Despesas pagas do dia, com a mesma regra do total do mês: os dias somam o mês. */
+  despesasCentavos: number;
+  /** Todos os lançamentos do dia, na ordem em que vieram. */
+  lancamentos: Lancamento[];
+}
+
+/** O que entra no "gasto": despesa já paga. Receita e despesa prevista ficam de fora. */
+function eGasto(lancamento: Lancamento): boolean {
+  return lancamento.tipo === "despesa" && lancamento.status === "pago";
+}
+
 /**
  * Os totais saem daqui, calculados na hora a partir dos lançamentos: nada de
  * total guardado, que é o que dessincronizou no Dashboard Financeiro antigo.
@@ -68,4 +82,22 @@ export function resumir(lancamentos: readonly Lancamento[]): Resumo {
       .map(([membroId, totalCentavos]) => ({ membroId, totalCentavos }))
       .sort((a, b) => b.totalCentavos - a.totalCentavos || String(a.membroId).localeCompare(String(b.membroId))),
   };
+}
+
+/**
+ * A lista do mês, dia a dia: do dia mais recente para o mais antigo, e dentro
+ * do dia na ordem em que os lançamentos vieram. Cada dia traz o seu gasto.
+ */
+export function agruparPorDia(lancamentos: readonly Lancamento[]): Dia[] {
+  const dias = new Map<string, Dia>();
+  for (const lancamento of lancamentos) {
+    let dia = dias.get(lancamento.data);
+    if (!dia) {
+      dia = { data: lancamento.data, despesasCentavos: 0, lancamentos: [] };
+      dias.set(lancamento.data, dia);
+    }
+    dia.lancamentos.push(lancamento);
+    if (eGasto(lancamento)) dia.despesasCentavos += lancamento.valorCentavos;
+  }
+  return [...dias.values()].sort((a, b) => b.data.localeCompare(a.data));
 }
