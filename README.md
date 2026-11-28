@@ -2,7 +2,7 @@
 
 App para a família lançar gastos em segundos — digitando `50 ifood` — e ver, no fim do mês, quanto foi gasto, em quê e por quem.
 
-> 🚧 **Em desenvolvimento.** Por enquanto existem a fundação (estrutura, modos, testes e CI), o banco com RLS, a camada de dados dos dois modos, o login com Google por convite, a tela de membros e a tela de lançamento. O mês na tela (totais, navegação e edição) vem a seguir.
+> 🚧 **Em desenvolvimento.** Por enquanto existem a fundação (estrutura, modos, testes e CI), o banco com RLS, a camada de dados dos dois modos, o login com Google por convite, a tela de membros, a tela de lançamento e o mês na tela, em tempo real. A seguir vêm os dados fictícios da demo: seis meses de uma família de exemplo.
 
 ## Duas versões do mesmo código
 
@@ -42,6 +42,15 @@ Um campo só: o texto vira um lançamento. Quem faz isso é `interpretar()` (`sr
 Ponto é milhar e vírgula é centavo, como no Brasil. "Dia 12", "12/11" e "sexta" são os mais recentes que não passam de hoje. A categoria vem primeiro das regras que a família ensinou e, depois, de palavras-chave. Os casos do dia a dia ficam em `casos.test.ts`, um por linha.
 
 Na tela, o campo fica fixo embaixo e já abre com o foco. Enquanto se digita, a prévia aparece em chips — valor, categoria, dia, conta e quem pagou — e cada um troca com um toque. Enter salva, o gasto entra na lista na hora e um "Desfazer" fica 5 segundos à vista. Quem corrige a categoria vê a pergunta "sempre que aparecer *seu zé*?": com o sim, nasce uma regra da família. Sem valor, o Enter abre o campo de valor em vez de chutar.
+
+## O mês na tela
+
+A tela inicial mostra o mês: o gasto total em destaque, os gastos por categoria e por pessoa, e a lista dia a dia ("Hoje", "Ontem", "Sábado, 21 de novembro"), cada dia com o seu total. As setas passam de mês em mês; o mês de hoje é o último, porque gasto não tem data no futuro.
+
+- **Nenhum total guardado.** Tudo sai do `resumir()` (`src/lib/resumo.ts`), na hora, a partir dos lançamentos do mês. Os testes sorteiam meses inteiros e conferem que dias, categorias e pessoas fecham com o total, centavo por centavo.
+- **Editar e excluir** sem confirmação: tocar num gasto abre uma folha com tudo o que dá para mudar, e o aviso depois de salvar ou excluir tem "Desfazer".
+- **Tempo real.** O que uma pessoa lança, a outra vê sem recarregar. Na família, pelo Supabase Realtime: inclusão e alteração chegam filtradas pela família, e o Realtime confere o RLS de quem ouve. Exclusão chega só com o id (é uma limitação do Realtime), então o aviso nunca traz dado: quem recebe busca o mês de novo, e o RLS decide o que volta. Na demo, o mesmo vale entre abas do navegador, pelo evento `storage`.
+- **O aceite:** no CI, um mês com mais lançamentos do que cabem numa resposta da API (1.000), com centavos quebrados, valores enormes, receitas e previstos, e o total do `resumir()` é conferido contra um `select sum(...)` direto no Postgres.
 
 ## Login só por convite
 
@@ -101,13 +110,13 @@ O schema vive em `supabase/migrations/` e só muda por migração. Tudo pertence
 - **Privilégios de coluna** impedem mover um lançamento para outra família ou trocar o autor num `UPDATE`.
 - **Sem login, nada:** o papel `anon` não tem nem permissão de tabela.
 
-Os testes em `tests/banco/` sobem um Postgres em memória ([PGlite](https://pglite.dev)), aplicam as migrações e provam o isolamento com duas famílias e as regras dos convites. Rodam no `npm test`, sem Docker. No CI, as mesmas migrações também sobem num Supabase local (banco, Auth e API), seguidas do advisor de segurança, dos testes de contrato do `RepositorioSupabase` e do login por convite de ponta a ponta (`tests/supabase/`).
+Os testes em `tests/banco/` sobem um Postgres em memória ([PGlite](https://pglite.dev)), aplicam as migrações e provam o isolamento com duas famílias e as regras dos convites. Rodam no `npm test`, sem Docker. No CI, as mesmas migrações também sobem num Supabase local (banco, Auth, API e Realtime), seguidas do advisor de segurança, dos testes de contrato do `RepositorioSupabase`, do login por convite de ponta a ponta, do tempo real entre duas pessoas de famílias diferentes e do aceite do total do mês (`tests/supabase/`).
 
 ## Estrutura
 
 ```text
 src/app/          telas (App Router): início, entrar, membros e a volta do login
-src/app/_inicio/  a tela de lançamento: o campo com a prévia em chips e a lista do mês
+src/app/_inicio/  a tela do dia a dia: o mês em números, a lista dia a dia, a edição e o campo de lançamento
 src/componentes/  pedaços de tela usados em mais de um lugar
 src/proxy.ts      renova a sessão e manda para o login (modo família)
 src/lib/          regras e configuração, sem tela (modo.ts, resumo.ts)
@@ -118,7 +127,7 @@ scripts/          o seed da família (npm run criar-familia)
 supabase/         configuração e migrações do banco (Supabase CLI)
 tests/banco/      testes do schema, do RLS e dos convites num Postgres em memória
 tests/contrato/   a suíte que demo e Supabase precisam passar igual
-tests/supabase/   login por convite de ponta a ponta, no Supabase local do CI
+tests/supabase/   login por convite, tempo real e o total contra o banco, no Supabase local do CI
 e2e/              testes de tela no navegador (Playwright), no modo demo
 .github/workflows CI: lint, testes, build, testes de tela, auditoria e Supabase local
 ```
