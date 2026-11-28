@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatarReais, nomeDoDia, nomeDoMes, tituloDoDia } from "./formato";
+import { comMaiuscula, formatarReais, nomeDoDia, nomeDoMes, tituloDoDia } from "./formato";
 
 // O Intl separa o "R$" com um espaço que não quebra (U+00A0)
 const real = (texto: string) => texto.replace(" ", " ");
@@ -12,9 +12,10 @@ describe("formato", () => {
     expect(formatarReais(1)).toBe(real("R$ 0,01"));
   });
 
-  it("nome do mês", () => {
+  it("nome do mês, e com maiúscula para título", () => {
     expect(nomeDoMes("2026-11")).toBe("novembro de 2026");
     expect(nomeDoMes("2027-01")).toBe("janeiro de 2027");
+    expect(comMaiuscula(nomeDoMes("2026-11"))).toBe("Novembro de 2026");
   });
 
   it("nome do dia, perto de hoje e longe", () => {

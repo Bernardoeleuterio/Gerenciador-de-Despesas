@@ -27,6 +27,11 @@ function diasAtras(dia: string, hoje: string): number {
   return Math.round((paraDate(hoje).getTime() - paraDate(dia).getTime()) / 86_400_000);
 }
 
+/** "novembro de 2026" → "Novembro de 2026": para títulos. */
+export function comMaiuscula(texto: string): string {
+  return texto.charAt(0).toUpperCase() + texto.slice(1);
+}
+
 /** "segunda-feira" → "segunda": é assim que se fala. */
 function diaDaSemana(dia: string): string {
   return DIA_DA_SEMANA.format(paraDate(dia)).replace("-feira", "");
@@ -60,6 +65,5 @@ export function tituloDoDia(dia: string, hoje: string): string {
   if (dias === 0) return "Hoje";
   if (dias === 1) return "Ontem";
   const data = (dia.slice(0, 4) === hoje.slice(0, 4) ? DIA_E_MES : DIA_MES_E_ANO).format(paraDate(dia));
-  const semana = diaDaSemana(dia);
-  return `${semana.charAt(0).toUpperCase()}${semana.slice(1)}, ${data}`;
+  return `${comMaiuscula(diaDaSemana(dia))}, ${data}`;
 }

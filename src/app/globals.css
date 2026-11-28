@@ -3,6 +3,8 @@
 :root {
   --background: #ffffff;
   --foreground: #171717;
+  /* Campos de data, listas de opção e barras de rolagem seguem o tema do aparelho */
+  color-scheme: light dark;
 }
 
 @theme inline {

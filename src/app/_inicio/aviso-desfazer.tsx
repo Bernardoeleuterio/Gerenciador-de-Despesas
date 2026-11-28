@@ -6,19 +6,15 @@ export interface Aviso {
   /** Muda a cada aviso: reinicia os 5 segundos. */
   chave: string;
   texto: string;
-  /** O lançamento que dá para desfazer, se for o caso. */
-  desfazer?: string;
+  /** O que o botão "Desfazer" faz, quando dá para desfazer. */
+  desfazer?: () => void;
 }
 
 const DURACAO = 5_000;
 
 /** "Gasto salvo. Desfazer" — some sozinho em 5 segundos. */
-export function AvisoDesfazer(props: {
-  aviso: Aviso | null;
-  onDesfazer: (id: string) => void;
-  onSumir: () => void;
-}) {
-  const { aviso, onDesfazer, onSumir } = props;
+export function AvisoDesfazer(props: { aviso: Aviso | null; onSumir: () => void }) {
+  const { aviso, onSumir } = props;
 
   useEffect(() => {
     if (!aviso) return;
@@ -35,7 +31,7 @@ export function AvisoDesfazer(props: {
             <button
               type="button"
               className="rounded-full px-3 py-1.5 font-medium text-emerald-300 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-white dark:text-emerald-700 dark:hover:bg-zinc-900/10"
-              onClick={() => onDesfazer(aviso.desfazer!)}
+              onClick={aviso.desfazer}
             >
               Desfazer
             </button>
