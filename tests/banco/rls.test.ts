@@ -458,3 +458,18 @@ describe("regras de categoria", () => {
   });
 });
 
+
+describe("tempo real", () => {
+  it("só os lançamentos vão para o Realtime, com a chave primária como identidade", async () => {
+    const { rows: publicadas } = await db.query<{ tablename: string }>(
+      "select tablename from pg_publication_tables where pubname = 'supabase_realtime' order by tablename",
+    );
+    expect(publicadas.map((linha) => linha.tablename)).toEqual(["lancamentos"]);
+
+    // 'd' = default: na exclusão, o Realtime só recebe o id — nenhum dado
+    const { rows: identidade } = await db.query<{ relreplident: string }>(
+      "select relreplident from pg_class where oid = 'public.lancamentos'::regclass",
+    );
+    expect(identidade[0].relreplident).toBe("d");
+  });
+});
