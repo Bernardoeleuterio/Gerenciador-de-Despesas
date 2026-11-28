@@ -7,7 +7,7 @@ function campo(page: Page) {
 }
 
 function linha(page: Page, texto: string) {
-  return page.locator("main li", { hasText: texto });
+  return page.getByRole("region", { name: "Lista de gastos" }).getByRole("listitem").filter({ hasText: texto });
 }
 
 test.beforeEach(async ({ page }) => {
