@@ -22,8 +22,10 @@ export interface ConfiguracaoRepositorio {
  */
 export async function criarRepositorio(config: ConfiguracaoRepositorio): Promise<Repositorio> {
   if (config.modo === "demo") {
-    const { RepositorioDemo } = await import("./demo");
-    return new RepositorioDemo(config.armazenamento);
+    const { RepositorioDemo, outrasAbasDoNavegador } = await import("./demo");
+    // Guardando no navegador, as outras abas também gravam: a demo fica de olho nelas
+    const noNavegador = config.armazenamento !== null && typeof window !== "undefined";
+    return new RepositorioDemo(config.armazenamento, noNavegador ? outrasAbasDoNavegador() : null);
   }
 
   const supabase = exigirConfigSupabase(config.supabaseUrl, config.supabaseChave);

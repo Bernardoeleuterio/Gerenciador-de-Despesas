@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CHAVE_DEMO, RepositorioDemo, type Armazenamento } from "@/lib/dados/demo";
+import { CHAVE_DEMO, RepositorioDemo, type Armazenamento, type OutrasAbas } from "@/lib/dados/demo";
 import { testarContrato } from "./repositorio.contrato";
 
 class ArmazenamentoEmMemoria implements Armazenamento {
@@ -9,6 +9,20 @@ class ArmazenamentoEmMemoria implements Armazenamento {
   }
   setItem(chave: string, valor: string) {
     this.itens.set(chave, valor);
+  }
+}
+
+/** No lugar do evento "storage" do navegador: o teste diz quando outra aba gravou. */
+class OutrasAbasDeMentira implements OutrasAbas {
+  private readonly ouvintes = new Set<() => void>();
+  observar(aoGravar: () => void) {
+    this.ouvintes.add(aoGravar);
+    return () => {
+      this.ouvintes.delete(aoGravar);
+    };
+  }
+  gravaram() {
+    for (const ouvinte of this.ouvintes) ouvinte();
   }
 }
 
@@ -96,5 +110,46 @@ describe("RepositorioDemo no navegador", () => {
     await expect(daAna.convidar({ email: "cris@exemplo.com", apelido: "Cris" })).rejects.toMatchObject(semPermissao);
     await expect(daAna.cancelarConvite(convite.id)).rejects.toMatchObject(semPermissao);
     await expect(daAna.removerMembro(voce.id)).rejects.toMatchObject(semPermissao);
+  });
+
+  it("duas abas abertas usam a mesma família desde o começo", async () => {
+    const armazenamento = new ArmazenamentoEmMemoria();
+    const primeira = new RepositorioDemo(armazenamento);
+    const segunda = new RepositorioDemo(armazenamento);
+    expect(await segunda.familia()).toEqual(await primeira.familia());
+    expect(await segunda.categorias()).toEqual(await primeira.categorias());
+  });
+
+  it("outra aba lançou: esta relê o que foi guardado e avisa quem observa", async () => {
+    const armazenamento = new ArmazenamentoEmMemoria();
+    const abas = new OutrasAbasDeMentira();
+    const aqui = new RepositorioDemo(armazenamento, abas);
+    const ali = new RepositorioDemo(armazenamento);
+    let avisos = 0;
+    const parar = aqui.observarLancamentos(() => avisos++);
+
+    const criado = await lancamento(ali);
+    abas.gravaram();
+    expect(avisos).toBe(1);
+    expect(await aqui.lancamentosDoMes("2026-11")).toEqual([criado]);
+
+    // Quem parou de observar não recebe mais aviso, mas a aba continua relendo
+    parar();
+    await lancamento(ali);
+    abas.gravaram();
+    expect(avisos).toBe(1);
+    expect(await aqui.lancamentosDoMes("2026-11")).toHaveLength(2);
+  });
+
+  it("relendo, a próxima gravação daqui não apaga o que a outra aba lançou", async () => {
+    const armazenamento = new ArmazenamentoEmMemoria();
+    const abas = new OutrasAbasDeMentira();
+    const aqui = new RepositorioDemo(armazenamento, abas);
+    const ali = new RepositorioDemo(armazenamento);
+
+    await lancamento(ali);
+    abas.gravaram(); // mesmo sem ninguém observando
+    await lancamento(aqui);
+    expect(await new RepositorioDemo(armazenamento).lancamentosDoMes("2026-11")).toHaveLength(2);
   });
 });

@@ -121,6 +121,12 @@ export interface Repositorio {
   regras(): Promise<Regra[]>;
   /** Ensina a regra do termo — ou troca a categoria, se ela já existe. */
   salvarRegra(termo: string, categoriaId: string): Promise<Regra>;
+  /**
+   * Avisa quando os lançamentos da família podem ter mudado em outro lugar (o
+   * celular de outra pessoa, outra aba). O aviso não traz o que mudou: quem
+   * recebe busca de novo o que está mostrando. Devolve a função que para.
+   */
+  observarLancamentos(aoMudar: () => void): () => void;
 }
 
 export type CodigoErro = "invalido" | "nao_encontrado" | "sem_permissao" | "indisponivel";

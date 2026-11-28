@@ -17,12 +17,21 @@ async function buildCom(variaveis: Record<string, string>) {
 
 function noNavegador() {
   const itens = new Map<string, string>();
+  const eventos = new EventTarget();
   vi.stubGlobal("window", {
     localStorage: {
       getItem: (chave: string) => itens.get(chave) ?? null,
       setItem: (chave: string, valor: string) => void itens.set(chave, valor),
     },
+    addEventListener: eventos.addEventListener.bind(eventos),
+    removeEventListener: eventos.removeEventListener.bind(eventos),
+    dispatchEvent: eventos.dispatchEvent.bind(eventos),
   });
+}
+
+/** O que o navegador dispara nesta aba quando outra aba grava no localStorage. */
+function outraAbaGravou(chave: string | null) {
+  window.dispatchEvent(Object.assign(new Event("storage"), { key: chave }));
 }
 
 afterEach(() => {
@@ -89,6 +98,24 @@ describe("obterRepositorio", () => {
       categoriaId: mercado.id,
     });
     expect(window.localStorage.getItem(CHAVE_DEMO)).toContain("pão");
+  });
+
+  it("a demo do navegador fica de olho nas outras abas, e só na chave dela", async () => {
+    noNavegador();
+    const { obterRepositorio } = await buildCom({ NEXT_PUBLIC_MODO: "demo" });
+    const { CHAVE_DEMO } = await import("./demo");
+    const repo = await obterRepositorio();
+    let avisos = 0;
+    const parar = repo.observarLancamentos(() => avisos++);
+
+    outraAbaGravou(CHAVE_DEMO);
+    outraAbaGravou("outra-coisa:qualquer");
+    outraAbaGravou(null); // limparam o armazenamento inteiro
+    expect(avisos).toBe(2);
+
+    parar();
+    outraAbaGravou(CHAVE_DEMO);
+    expect(avisos).toBe(2);
   });
 
   it("no servidor, recusa: lá um repositório seria de todos os visitantes", async () => {

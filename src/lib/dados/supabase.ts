@@ -1,4 +1,8 @@
-import { isAuthRetryableFetchError, type SupabaseClient } from "@supabase/supabase-js";
+import {
+  isAuthRetryableFetchError,
+  type RealtimeChannel,
+  type SupabaseClient,
+} from "@supabase/supabase-js";
 import {
   ErroRepositorio,
   ordenarPor,
@@ -66,6 +70,12 @@ function paraRegra(linha: LinhaRegra): Regra {
 
 const COLUNAS_LANCAMENTO =
   "id, tipo, valor_centavos, data, descricao, categoria_id, conta_id, pago_por, status";
+
+/** O `max_rows` do PostgREST: mais que isso numa consulta, só em páginas. */
+const LINHAS_POR_PAGINA = 1_000;
+
+/** Para dar a cada canal do tempo real um nome que não se repete. */
+let canaisAbertos = 0;
 
 const COLUNA: Record<keyof NovoLancamento, keyof LinhaLancamento> = {
   tipo: "tipo",
@@ -200,16 +210,34 @@ export class RepositorioSupabase implements Repositorio {
   async lancamentosDoMes(mes: string): Promise<Lancamento[]> {
     const { inicio, fimExclusivo } = limitesDoMes(mes);
     const { familia } = await this.contexto();
-    const { data, error } = await this.cliente
-      .from("lancamentos")
-      .select(COLUNAS_LANCAMENTO)
-      .eq("familia_id", familia.id)
-      .gte("data", inicio)
-      .lt("data", fimExclusivo)
-      .order("data", { ascending: false })
-      .order("criado_em", { ascending: false });
-    if (error) throw traduzir(error);
-    return (data as LinhaLancamento[]).map(paraLancamento);
+
+    // O PostgREST corta a resposta em `max_rows` linhas sem avisar: um mês maior
+    // que isso vem em páginas, senão o total da tela sairia menor que o do banco.
+    const linhas = new Map<string, LinhaLancamento>();
+    let lidas = 0;
+    let noBanco = Infinity;
+    while (lidas < noBanco) {
+      const { data, error, count } = await this.cliente
+        .from("lancamentos")
+        .select(COLUNAS_LANCAMENTO, { count: "exact" })
+        .eq("familia_id", familia.id)
+        .gte("data", inicio)
+        .lt("data", fimExclusivo)
+        .order("data", { ascending: false })
+        .order("criado_em", { ascending: false })
+        // Desempate fixo: sem ele, linhas da mesma hora podem trocar de página
+        .order("id")
+        .range(lidas, lidas + LINHAS_POR_PAGINA - 1);
+      if (error) throw traduzir(error);
+      if (data.length === 0) break; // o mês encolheu entre uma página e outra
+      lidas += data.length;
+      noBanco = count ?? 0;
+      // Pelo id: um lançamento novo no meio da paginação empurra outro para a
+      // página seguinte, e ele viria duas vezes. (O que mudar no meio do caminho
+      // chega como aviso do tempo real, e a tela busca de novo.)
+      for (const linha of data as LinhaLancamento[]) linhas.set(linha.id, linha);
+    }
+    return [...linhas.values()].map(paraLancamento);
   }
 
   async criarLancamento(novo: NovoLancamento): Promise<Lancamento> {
@@ -359,6 +387,54 @@ export class RepositorioSupabase implements Repositorio {
       if (criada.error.code !== "23505") throw traduzir(criada.error);
     }
     throw new ErroRepositorio("indisponivel", MENSAGEM.indisponivel);
+  }
+
+  /**
+   * Tempo real pelo Supabase Realtime (Postgres Changes). Inclusão e alteração
+   * chegam filtradas pela família, e o Realtime ainda confere o RLS de quem
+   * observa. Exclusão é diferente: não aceita filtro nem passa pelo RLS, e
+   * chega só com o id, de qualquer família. Serve de aviso mesmo assim, porque
+   * o aviso não carrega dado: quem busca de novo só recebe o que o RLS deixa.
+   */
+  observarLancamentos(aoMudar: () => void): () => void {
+    let parado = false;
+    let canal: RealtimeChannel | null = null;
+    const avisar = () => {
+      if (!parado) aoMudar();
+    };
+
+    this.contexto().then(
+      ({ familia }) => {
+        if (parado) return;
+        const tabela = { schema: "public", table: "lancamentos" } as const;
+        const daFamilia = `familia_id=eq.${familia.id}`;
+        canal = this.cliente
+          // Nome único: o cliente reaproveita canais de mesmo nome, e cada
+          // observador precisa do seu
+          .channel(`lancamentos:${familia.id}:${++canaisAbertos}`, {
+            // Só diz "conectado" quando o banco já está mandando as mudanças
+            config: { postgres_changes_options: { wait: true } },
+          })
+          .on("postgres_changes", { ...tabela, event: "INSERT", filter: daFamilia }, avisar)
+          .on("postgres_changes", { ...tabela, event: "UPDATE", filter: daFamilia }, avisar)
+          .on("postgres_changes", { ...tabela, event: "DELETE" }, avisar)
+          .subscribe((estado, erro) => {
+            // Conectou, ou reconectou depois de o celular dormir: o que mudou
+            // enquanto isso não veio como evento, então avisa também
+            if (estado === "SUBSCRIBED") avisar();
+            if (estado === "CHANNEL_ERROR") {
+              console.warn("Tempo real indisponível; a tela atualiza ao voltar para o app.", erro);
+            }
+          });
+      },
+      // Sem login ou sem família não há o que observar: a tela já mostra o motivo
+      () => {},
+    );
+
+    return () => {
+      parado = true;
+      if (canal) void this.cliente.removeChannel(canal);
+    };
   }
 
   private async listar<T>(tabela: string, colunas: string): Promise<T[]> {

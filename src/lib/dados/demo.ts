@@ -31,6 +31,29 @@ export interface Armazenamento {
 export const CHAVE_DEMO = "gerenciador-de-despesas:demo";
 const VERSAO = 1;
 
+/** Como a demo fica sabendo que outra aba do navegador gravou os dados. */
+export interface OutrasAbas {
+  /** Chama `aoGravar` a cada gravação de outra aba; devolve a função que para. */
+  observar(aoGravar: () => void): () => void;
+}
+
+/**
+ * As outras abas deste navegador: o localStorage dispara o evento "storage"
+ * nas outras abas a cada gravação. É o "tempo real" da demo.
+ */
+export function outrasAbasDoNavegador(): OutrasAbas {
+  return {
+    observar(aoGravar) {
+      const ouvir = (evento: StorageEvent) => {
+        // Chave nula: alguém limpou o armazenamento inteiro
+        if (evento.key === CHAVE_DEMO || evento.key === null) aoGravar();
+      };
+      window.addEventListener("storage", ouvir);
+      return () => window.removeEventListener("storage", ouvir);
+    },
+  };
+}
+
 interface LancamentoGuardado extends Lancamento {
   /** Ordem de criação: desempata lançamentos do mesmo dia. */
   sequencia: number;
@@ -133,10 +156,25 @@ function semSequencia(guardado: LancamentoGuardado): Lancamento {
  * do banco, conferidas pela mesma suíte de testes de contrato.
  */
 export class RepositorioDemo implements Repositorio {
-  private readonly estado: EstadoDemo;
+  private estado: EstadoDemo;
+  private readonly observadores = new Set<() => void>();
 
-  constructor(private readonly armazenamento: Armazenamento | null = null) {
-    this.estado = carregar(armazenamento) ?? estadoInicial();
+  constructor(
+    private readonly armazenamento: Armazenamento | null = null,
+    outrasAbas: OutrasAbas | null = null,
+  ) {
+    const guardado = carregar(armazenamento);
+    this.estado = guardado ?? estadoInicial();
+    // Guarda já a família nova: outra aba que abrir depois usa a mesma, com os
+    // mesmos ids, em vez de inventar a sua
+    if (!guardado) this.salvar();
+    // Outra aba gravou: o que está em memória ficou velho. Relê sempre, e não só
+    // quando alguém observa — senão a próxima gravação daqui apagaria a de lá.
+    outrasAbas?.observar(() => {
+      const gravado = carregar(this.armazenamento);
+      if (gravado) this.estado = gravado;
+      for (const avisar of this.observadores) avisar();
+    });
   }
 
   async familia(): Promise<Familia> {
@@ -272,6 +310,15 @@ export class RepositorioDemo implements Repositorio {
     }
     this.salvar();
     return structuredClone(regra);
+  }
+
+  observarLancamentos(aoMudar: () => void): () => void {
+    // Um embrulho por chamada: a mesma função observada duas vezes para uma de cada vez
+    const avisar = () => aoMudar();
+    this.observadores.add(avisar);
+    return () => {
+      this.observadores.delete(avisar);
+    };
   }
 
   private souAdmin(): boolean {

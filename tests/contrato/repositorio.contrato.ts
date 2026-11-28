@@ -130,6 +130,33 @@ export function testarContrato(criar: () => Promise<Repositorio>) {
     expect(await repo.alterarLancamento(criado.id, {})).toEqual(criado);
   });
 
+  it("mudar a data leva o lançamento para o outro mês", async () => {
+    const criado = await repo.criarLancamento(base);
+    const movido = await repo.alterarLancamento(criado.id, { data: "2026-10-31" });
+    expect(await repo.lancamentosDoMes("2026-11")).toEqual([]);
+    expect(await repo.lancamentosDoMes("2026-10")).toEqual([movido]);
+  });
+
+  it("desfazer uma exclusão: criar de novo com os mesmos dados devolve o mesmo lançamento, com outro id", async () => {
+    const eu = await repo.euMesmo();
+    const outraPessoa = (await repo.membros()).find((membro) => membro.id !== eu.id)!;
+    const conta = (await repo.contas())[0];
+    const criado = await repo.criarLancamento({ ...base, contaId: conta.id, pagoPor: outraPessoa.id });
+    await repo.excluirLancamento(criado.id);
+
+    const { id, ...dados } = criado;
+    const devolvido = await repo.criarLancamento(dados);
+    expect(devolvido).toEqual({ ...criado, id: expect.any(String) });
+    expect(devolvido.id).not.toBe(id);
+  });
+
+  it("observar devolve a função que para de observar", async () => {
+    const parar = repo.observarLancamentos(() => {});
+    expect(parar).toBeTypeOf("function");
+    parar();
+    parar(); // parar duas vezes não quebra
+  });
+
   it.each([
     ["que não existe", ALHEIO],
     ["que nem é um id", "nao-e-um-id"],
