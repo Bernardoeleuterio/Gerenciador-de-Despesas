@@ -47,6 +47,8 @@ function redirecionar(request: NextRequest, destino: string, resposta: NextRespo
 }
 
 export const config = {
-  // Tudo, menos os arquivos estáticos
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)"],
+  // Tudo, menos os arquivos estáticos. O manifest também fica de fora: o
+  // navegador busca sem os cookies da sessão, e um redirecionamento para o
+  // login impediria de instalar o app.
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|manifest.webmanifest|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)"],
 };
