@@ -1,0 +1,80 @@
+// Tira os prints do README a partir da demo, com o relógio parado num dia
+// fixo: com a mesma semente e o mesmo dia, a família de exemplo é sempre a
+// mesma — e os prints também. Nunca da versão da família.
+//
+//   NEXT_PUBLIC_MODO=demo npm run build
+//   npm run prints            → docs/prints/*.png
+
+import { spawn } from "node:child_process";
+import { mkdir } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import { chromium, devices } from "@playwright/test";
+
+const PORTA = 3200;
+const ENDERECO = `http://127.0.0.1:${PORTA}`;
+const HOJE = new Date("2026-11-28T12:00:00-03:00");
+const PASTA = fileURLToPath(new URL("../docs/prints/", import.meta.url));
+const NEXT = fileURLToPath(new URL("../node_modules/next/dist/bin/next", import.meta.url));
+
+async function esperarOServidor() {
+  for (let tentativa = 0; tentativa < 60; tentativa++) {
+    try {
+      if ((await fetch(ENDERECO)).ok) return;
+    } catch {
+      // ainda subindo
+    }
+    await new Promise((pronto) => setTimeout(pronto, 500));
+  }
+  throw new Error(`O servidor não subiu em ${ENDERECO}. Rodou o build da demo antes?`);
+}
+
+const servidor = spawn(process.execPath, [NEXT, "start", "-p", String(PORTA)], { stdio: "ignore" });
+try {
+  await esperarOServidor();
+  await mkdir(PASTA, { recursive: true });
+  // O campo de data segue a língua do sistema, não a da página: dd/mm/aaaa
+  const navegador = await chromium.launch({
+    args: ["--lang=pt-BR"],
+    env: { ...process.env, LANG: "pt_BR.UTF-8", LANGUAGE: "pt_BR:pt" },
+  });
+
+  /** Um celular com a demo aberta no dia fixo, já com os dados na tela. */
+  async function abrir(colorScheme) {
+    const contexto = await navegador.newContext({
+      ...devices["Pixel 7"],
+      colorScheme,
+      deviceScaleFactor: 2,
+      locale: "pt-BR",
+      timezoneId: "America/Sao_Paulo",
+    });
+    const pagina = await contexto.newPage();
+    await pagina.clock.setFixedTime(HOJE);
+    await pagina.goto(ENDERECO);
+    await pagina.getByRole("heading", { level: 1, name: "Novembro de 2026" }).waitFor();
+    // Sem o cursor piscando no campo: o print sai igual toda vez
+    await pagina.getByLabel("Novo gasto").blur();
+    return { contexto, pagina };
+  }
+
+  // O mês em números
+  const claro = await abrir("light");
+  await claro.pagina.screenshot({ path: `${PASTA}mes.png` });
+  // A edição de um gasto de hoje
+  await claro.pagina.getByRole("region", { name: "Lista de gastos" }).getByRole("button").first().click();
+  await claro.pagina.getByRole("dialog", { name: "Editar gasto" }).waitFor();
+  await claro.pagina.screenshot({ path: `${PASTA}editar.png` });
+  await claro.contexto.close();
+
+  // A lista dia a dia, no tema escuro
+  const escuro = await abrir("dark");
+  await escuro.pagina
+    .getByRole("region", { name: "Lista de gastos" })
+    .evaluate((lista) => lista.scrollIntoView({ block: "start" }));
+  await escuro.pagina.screenshot({ path: `${PASTA}lista-escuro.png` });
+  await escuro.contexto.close();
+
+  await navegador.close();
+  console.log(`Prints em ${PASTA}`);
+} finally {
+  servidor.kill();
+}

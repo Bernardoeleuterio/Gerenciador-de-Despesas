@@ -2,7 +2,15 @@
 
 App para a família lançar gastos em segundos — digitando `50 ifood` — e ver, no fim do mês, quanto foi gasto, em quê e por quem.
 
-> 🚧 **Em desenvolvimento.** Por enquanto existem a fundação (estrutura, modos, testes e CI), o banco com RLS, a camada de dados dos dois modos, o login com Google por convite, a tela de membros, a tela de lançamento e o mês na tela, em tempo real. A seguir vêm os dados fictícios da demo: seis meses de uma família de exemplo.
+<p align="center">
+  <img src="docs/prints/mes.png" width="260" alt="O mês na demo: gasto total, por categoria e por pessoa">
+  <img src="docs/prints/lista-escuro.png" width="260" alt="A lista do mês dia a dia, no tema escuro">
+  <img src="docs/prints/editar.png" width="260" alt="A edição de um gasto, numa folha que sobe de baixo">
+</p>
+
+<p align="center"><sub>Prints da demo, com dados fictícios.</sub></p>
+
+> 🚧 **Em desenvolvimento.** Por enquanto existem a fundação (estrutura, modos, testes e CI), o banco com RLS, a camada de dados dos dois modos, o login com Google por convite, a tela de membros, a tela de lançamento, o mês na tela em tempo real e a família de exemplo da demo. A seguir: o app instalável no celular (PWA) e no ar.
 
 ## Duas versões do mesmo código
 
@@ -24,6 +32,17 @@ As telas só conhecem a interface `Repositorio` (`src/lib/dados/`), e `obterRepo
 Cada modo carrega só o próprio código: a demo nunca baixa o cliente do Supabase. Os totais do mês saem de uma função pura (`resumo.ts`), a mesma nos dois modos, em centavos inteiros.
 
 Para os dois se comportarem igual, a **mesma suíte de testes de contrato** roda contra os dois: a demo no `npm test`, e o Supabase no CI, contra um Supabase local com login de verdade.
+
+### A família de exemplo
+
+Quem abre a demo encontra a Família Demo com seis meses de gastos que parecem de verdade: aluguel e condomínio no dia 10, mercado todo sábado, padaria várias vezes por semana, delivery no fim de semana e a conta de luz mudando de um mês para o outro. Quem gera é `familiaDeExemplo()` (`src/lib/dados/exemplo.ts`), a partir de uma semente fixa:
+
+- **A mesma semente e o mesmo dia dão os mesmos dados.** Cada mês tem a sua semente, então outubro é sempre o mesmo outubro, em qualquer dia em que a demo abrir.
+- **Os testes conferem que parece de verdade:** aluguel uma vez por mês, mercado só aos sábados, delivery só de sexta a domingo, o mês entre R$ 4.500 e R$ 9.000 — e que o parser, lendo cada descrição, chega na mesma categoria.
+- **"Restaurar dados de exemplo"** volta tudo ao começo, com "Desfazer" no aviso.
+- **Os prints deste README saem da demo,** com o relógio parado em 28/11/2026: `npm run prints` refaz os prints sempre com os mesmos dados.
+
+O gerador cresce junto com o app: receitas, contas fixas, parcelas e orçamentos entram nas etapas deles.
 
 ## Lançamento rápido
 
@@ -84,6 +103,7 @@ Abre em <http://localhost:3000>, em modo demo. Para o modo família, veja [Confi
 | `npm run dev` | Servidor de desenvolvimento |
 | `npm test` | Testes (Vitest) |
 | `npm run test:tela` | Testes de tela no navegador (Playwright), depois de um build em modo demo |
+| `npm run prints` | Refaz os prints do README a partir da demo, num dia fixo (também depois do build) |
 | `npm run lint` | ESLint |
 | `npm run build` | Build de produção |
 | `npm run criar-familia` | Cria a família e o convite do admin (uma vez, no modo família) |
@@ -120,15 +140,16 @@ src/app/_inicio/  a tela do dia a dia: o mês em números, a lista dia a dia, a 
 src/componentes/  pedaços de tela usados em mais de um lugar
 src/proxy.ts      renova a sessão e manda para o login (modo família)
 src/lib/          regras e configuração, sem tela (modo.ts, resumo.ts)
-src/lib/dados/    a interface Repositorio e as duas implementações
+src/lib/dados/    a interface Repositorio, as duas implementações e a família de exemplo da demo
 src/lib/lancamento-rapido/  o parser do campo de lançamento ("50 ifood")
 src/lib/supabase/ os clientes do Supabase: navegador (cookies) e servidor
-scripts/          o seed da família (npm run criar-familia)
+scripts/          o seed da família (npm run criar-familia) e os prints do README (npm run prints)
 supabase/         configuração e migrações do banco (Supabase CLI)
 tests/banco/      testes do schema, do RLS e dos convites num Postgres em memória
 tests/contrato/   a suíte que demo e Supabase precisam passar igual
 tests/supabase/   login por convite, tempo real e o total contra o banco, no Supabase local do CI
 e2e/              testes de tela no navegador (Playwright), no modo demo
+docs/prints/      os prints do README, tirados da demo
 .github/workflows CI: lint, testes, build, testes de tela, auditoria e Supabase local
 ```
 
