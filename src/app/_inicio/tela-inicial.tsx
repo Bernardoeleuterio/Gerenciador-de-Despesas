@@ -6,7 +6,6 @@ import { AvisoSemFamilia } from "@/componentes/aviso-sem-familia";
 import { BotaoSair } from "@/componentes/botao-sair";
 import { mensagemDoErro, semFamilia } from "@/componentes/erros";
 import { botaoDiscreto } from "@/componentes/estilos";
-import { SeloDoModo } from "@/componentes/selo-do-modo";
 import {
   obterRepositorio,
   restaurarDadosDeExemplo,
@@ -426,12 +425,9 @@ export function TelaInicial() {
     <>
       <header className="mx-auto flex w-full max-w-md flex-col gap-2 px-4 pt-6">
         {MODO === "demo" && (
-          <div className="flex flex-col items-start gap-1">
-            <SeloDoModo />
-            <button type="button" className={`${botaoDiscreto} -ml-3`} onClick={() => void restaurar()}>
-              Restaurar dados de exemplo
-            </button>
-          </div>
+          <button type="button" className={`${botaoDiscreto} -ml-3 self-start`} onClick={() => void restaurar()}>
+            Restaurar dados de exemplo
+          </button>
         )}
         <div className="flex items-center justify-between gap-3">
           <p className="truncate text-sm text-zinc-500">{dados.familia.nome}</p>

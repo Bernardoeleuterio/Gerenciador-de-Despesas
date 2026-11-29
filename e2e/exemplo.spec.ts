@@ -1,4 +1,5 @@
 import { devices, expect, test, type Page } from "@playwright/test";
+import { ENDERECO_DA_DEMO, visitanteQueJaEntrou } from "./visitante";
 
 /**
  * A demo como quem visita encontra: seis meses de uma família de exemplo.
@@ -58,8 +59,12 @@ test("Restaurar dados de exemplo volta tudo ao começo; Desfazer devolve o que s
 
 test("duas visitas no mesmo dia encontram a mesma família, centavo por centavo", async ({ page, browser }) => {
   await abrir(page);
-  // Outro visitante: outro navegador, nada guardado
-  const outroNavegador = await browser.newContext({ ...devices["Pixel 7"], baseURL: "http://127.0.0.1:3100" });
+  // Outro visitante: outro navegador, sem os dados do primeiro
+  const outroNavegador = await browser.newContext({
+    ...devices["Pixel 7"],
+    baseURL: ENDERECO_DA_DEMO,
+    storageState: visitanteQueJaEntrou(),
+  });
   const outro = await outroNavegador.newPage();
   await abrir(outro);
 

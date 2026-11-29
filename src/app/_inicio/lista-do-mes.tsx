@@ -39,8 +39,8 @@ export function ListaDoMes(props: {
       </h2>
       {agruparPorDia(lancamentos).map((dia) => (
         <div key={dia.data}>
-          {/* O dia fica preso no alto enquanto os gastos dele passam */}
-          <div className="sticky top-0 z-[1] -mx-4 flex items-baseline justify-between gap-3 bg-background/95 px-4 py-2 backdrop-blur">
+          {/* O dia fica preso no alto (abaixo da faixa da demo) enquanto os gastos dele passam */}
+          <div className="sticky top-[var(--altura-faixa,0px)] z-[1] -mx-4 flex items-baseline justify-between gap-3 bg-background/95 px-4 py-2 backdrop-blur">
             <h3 id={`dia-${dia.data}`} className="text-sm font-semibold">
               {tituloDoDia(dia.data, hoje)}
             </h3>

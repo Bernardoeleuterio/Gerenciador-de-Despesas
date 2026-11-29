@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { FaixaDaDemo, PortaDaDemo } from "@/componentes/demo";
 import { MODO } from "@/lib/modo";
 import "./globals.css";
 
@@ -23,9 +24,10 @@ export const viewport: Viewport = {
   interactiveWidget: "resizes-content",
   // A página vai até a borda; o campo de baixo respeita a barra do iPhone
   viewportFit: "cover",
+  // A barra do celular na cor do alto da página (na demo, a da faixa)
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#ffffff" },
-    { media: "(prefers-color-scheme: dark)", color: "#0a0a0a" },
+    { media: "(prefers-color-scheme: light)", color: MODO === "demo" ? "#fef3c6" : "#ffffff" },
+    { media: "(prefers-color-scheme: dark)", color: MODO === "demo" ? "#461901" : "#0a0a0a" },
   ],
 };
 
@@ -34,7 +36,15 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="pt-BR" className="h-full antialiased">
-      <body className="flex min-h-full flex-col font-sans">{children}</body>
+      <body className="flex min-h-full flex-col font-sans">
+        {MODO === "demo" && (
+          <>
+            <FaixaDaDemo />
+            <PortaDaDemo />
+          </>
+        )}
+        {children}
+      </body>
     </html>
   );
 }

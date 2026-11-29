@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { Suspense } from "react";
-import { botaoPrincipal } from "@/componentes/estilos";
+import { BotaoEntrarComoVisitante } from "@/componentes/demo";
 import { SeloDoModo } from "@/componentes/selo-do-modo";
 import { MODO } from "@/lib/modo";
 import { AvisoDeErro, BotaoGoogle } from "./entrar";
@@ -17,11 +16,16 @@ export default function Entrar() {
       {MODO === "demo" ? (
         <>
           <p className="text-lg leading-relaxed text-zinc-600 dark:text-zinc-400">
-            A demonstração não tem login: os dados são fictícios e ficam só no seu navegador.
+            Lance um gasto em segundos — digitando <span className="font-medium text-zinc-900 dark:text-zinc-100">50 ifood</span> — e
+            veja no fim do mês quanto a família gastou, em quê e por quem.
           </p>
-          <Link href="/" className={`${botaoPrincipal} w-fit`}>
-            Abrir a demonstração
-          </Link>
+          <p className="leading-relaxed text-zinc-600 dark:text-zinc-400">
+            Você entra numa família de exemplo, com seis meses de gastos, e pode lançar, editar e apagar à vontade.
+          </p>
+          <BotaoEntrarComoVisitante />
+          <p className="text-sm text-zinc-500">
+            Na versão da família, o login é com o Google, e só entra quem foi convidado.
+          </p>
         </>
       ) : (
         <>

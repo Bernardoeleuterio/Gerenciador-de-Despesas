@@ -12,6 +12,11 @@ import { chromium, devices } from "@playwright/test";
 
 const PORTA = 3200;
 const ENDERECO = `http://127.0.0.1:${PORTA}`;
+// Como quem já passou pela entrada da demo (src/lib/visitante.ts)
+const VISITANTE = {
+  cookies: [],
+  origins: [{ origin: ENDERECO, localStorage: [{ name: "gerenciador-de-despesas:visitante", value: "sim" }] }],
+};
 const HOJE = new Date("2026-11-28T12:00:00-03:00");
 const PASTA = fileURLToPath(new URL("../docs/prints/", import.meta.url));
 const NEXT = fileURLToPath(new URL("../node_modules/next/dist/bin/next", import.meta.url));
@@ -46,6 +51,7 @@ try {
       deviceScaleFactor: 2,
       locale: "pt-BR",
       timezoneId: "America/Sao_Paulo",
+      storageState: VISITANTE,
     });
     const pagina = await contexto.newPage();
     await pagina.clock.setFixedTime(HOJE);
