@@ -9,6 +9,7 @@ import { botaoDiscreto } from "@/componentes/estilos";
 import { SeloDoModo } from "@/componentes/selo-do-modo";
 import {
   obterRepositorio,
+  restaurarDadosDeExemplo,
   type AlteracaoLancamento,
   type Categoria,
   type Conta,
@@ -363,6 +364,34 @@ export function TelaInicial() {
     [mudarDados],
   );
 
+  /** Só na demo: tudo volta à família de exemplo; o aviso tem "Desfazer". */
+  const restaurar = useCallback(async () => {
+    try {
+      const desfazer = await restaurarDadosDeExemplo();
+      versao.current += 1;
+      setEditando(null);
+      setRecente(null);
+      setEstado({ tipo: "pronto", dados: await carregar() });
+      setAviso({
+        chave: `restaurado-${Date.now()}`,
+        texto: "Dados de exemplo restaurados.",
+        desfazer: () => {
+          desfazer();
+          versao.current += 1;
+          carregar().then(
+            (dados) => {
+              setEstado({ tipo: "pronto", dados });
+              setAviso({ chave: `restauracao-desfeita-${Date.now()}`, texto: "Restauração desfeita." });
+            },
+            (erro: unknown) => setAviso({ chave: `erro-${Date.now()}`, texto: mensagemDoErro(erro) }),
+          );
+        },
+      });
+    } catch (erro) {
+      setAviso({ chave: `erro-${Date.now()}`, texto: mensagemDoErro(erro) });
+    }
+  }, []);
+
   const sumirAviso = useCallback(() => {
     setAviso(null);
     setRecente(null);
@@ -396,7 +425,14 @@ export function TelaInicial() {
   return (
     <>
       <header className="mx-auto flex w-full max-w-md flex-col gap-2 px-4 pt-6">
-        {MODO === "demo" && <SeloDoModo />}
+        {MODO === "demo" && (
+          <div className="flex flex-col items-start gap-1">
+            <SeloDoModo />
+            <button type="button" className={`${botaoDiscreto} -ml-3`} onClick={() => void restaurar()}>
+              Restaurar dados de exemplo
+            </button>
+          </div>
+        )}
         <div className="flex items-center justify-between gap-3">
           <p className="truncate text-sm text-zinc-500">{dados.familia.nome}</p>
           <nav className="-mr-3 flex shrink-0 items-center gap-1" aria-label="Menu">
