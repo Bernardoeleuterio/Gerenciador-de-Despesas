@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { MODO } from "@/lib/modo";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -10,6 +11,8 @@ export const metadata: Metadata = {
   appleWebApp: { capable: true, title: "Despesas", statusBarStyle: "default" },
   // Valores como 1234-5678 não viram link de telefone no iPhone
   formatDetection: { telephone: false },
+  // A versão da família não aparece em busca nenhuma; a demo, sim
+  robots: MODO === "familia" ? { index: false, follow: false } : undefined,
 };
 
 export const viewport: Viewport = {

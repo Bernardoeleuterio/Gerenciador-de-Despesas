@@ -6,6 +6,11 @@ import {
   type NovoLancamento,
 } from "./repositorio";
 
+// O Zod testa se pode usar `new Function` para validar mais rápido. A CSP do
+// app não deixa, e o navegador registra a tentativa como violação mesmo com
+// o erro tratado. Sem o atalho, a validação é a mesma — e a CSP fica limpa.
+z.config({ jitless: true });
+
 /**
  * As regras de um lançamento, as mesmas do banco (os `check` da migração).
  *
