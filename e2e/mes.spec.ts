@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { comecarComAFamiliaVazia } from "./familia-vazia";
 
 /** O mês na tela, no modo demo: os totais, a lista dia a dia, editar e excluir. */
 
@@ -52,7 +53,8 @@ function diaDoMesPassado(dia: number): string {
   return `${anterior.ano}-${String(anterior.mes).padStart(2, "0")}-${String(dia).padStart(2, "0")}`;
 }
 
-test.beforeEach(async ({ page }) => {
+test.beforeEach(async ({ page, context }) => {
+  await comecarComAFamiliaVazia(context);
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 });

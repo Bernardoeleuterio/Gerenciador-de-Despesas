@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { comecarComAFamiliaVazia } from "./familia-vazia";
 
 /** A tela do dia a dia, no modo demo: o campo embaixo, a prévia e a lista do mês. */
 
@@ -10,7 +11,8 @@ function linha(page: Page, texto: string) {
   return page.getByRole("region", { name: "Lista de gastos" }).getByRole("listitem").filter({ hasText: texto });
 }
 
-test.beforeEach(async ({ page }) => {
+test.beforeEach(async ({ page, context }) => {
+  await comecarComAFamiliaVazia(context);
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 });
