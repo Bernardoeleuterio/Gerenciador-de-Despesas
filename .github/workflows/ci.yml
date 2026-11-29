@@ -41,12 +41,16 @@ jobs:
       - name: Testes
         run: npm test
 
+      # O npm run build termina com a trava do build (scripts/verificar-build.mjs):
+      # na demo, nenhuma variável nem URL do Supabase e nenhuma chave no que o
+      # build gerou; na família, nenhuma chave secreta no que vai ao navegador.
       - name: Build (modo demo, sem nenhuma chave)
         run: npm run build
         env:
           NEXT_PUBLIC_MODO: demo
 
-      # A tela de lançamento num navegador de verdade, contra o build acima
+      # As telas num navegador de verdade, contra o build acima — inclusive a
+      # entrada da demo e o aceite da 8b: nenhuma requisição para fora do app
       - name: Navegador para os testes de tela
         run: npx playwright install --with-deps chromium
 
