@@ -1,4 +1,7 @@
+import { hojeEmSaoPaulo } from "@/lib/lancamento-rapido/datas";
 import { CATEGORIAS_PADRAO } from "./categorias-padrao";
+import { VERSAO_DEMO, type EstadoDemo, type LancamentoGuardado } from "./estado-demo";
+import { familiaDeExemplo } from "./exemplo";
 import {
   ErroRepositorio,
   ordenarPor,
@@ -29,7 +32,6 @@ export interface Armazenamento {
 }
 
 export const CHAVE_DEMO = "gerenciador-de-despesas:demo";
-const VERSAO = 1;
 
 /** Como a demo fica sabendo que outra aba do navegador gravou os dados. */
 export interface OutrasAbas {
@@ -54,25 +56,8 @@ export function outrasAbasDoNavegador(): OutrasAbas {
   };
 }
 
-interface LancamentoGuardado extends Lancamento {
-  /** Ordem de criação: desempata lançamentos do mesmo dia. */
-  sequencia: number;
-}
-
-interface EstadoDemo {
-  versao: typeof VERSAO;
-  familia: Familia;
-  euId: string;
-  membros: Membro[];
-  categorias: Categoria[];
-  contas: Conta[];
-  lancamentos: LancamentoGuardado[];
-  proximaSequencia: number;
-  convites: Convite[];
-  regras: Regra[];
-}
-
-function estadoInicial(): EstadoDemo {
+/** Uma família recém-criada, sem nenhum lançamento: é como os testes começam. */
+export function familiaVazia(): EstadoDemo {
   const voce: Membro = { id: crypto.randomUUID(), apelido: "Visitante", papel: "admin" };
   const ana: Membro = { id: crypto.randomUUID(), apelido: "Ana", papel: "membro" };
   const conta = (nome: string, tipo: Conta["tipo"], extra: Partial<Conta> = {}): Conta => ({
@@ -86,7 +71,7 @@ function estadoInicial(): EstadoDemo {
   });
 
   return {
-    versao: VERSAO,
+    versao: VERSAO_DEMO,
     familia: { id: crypto.randomUUID(), nome: "Família Demo" },
     euId: voce.id,
     membros: [voce, ana],
@@ -115,7 +100,7 @@ function carregar(armazenamento: Armazenamento | null): EstadoDemo | null {
     if (!texto) return null;
     const estado = JSON.parse(texto) as Partial<EstadoDemo>;
     const valido =
-      estado.versao === VERSAO &&
+      estado.versao === VERSAO_DEMO &&
       Array.isArray(estado.membros) &&
       Array.isArray(estado.categorias) &&
       Array.isArray(estado.contas) &&
@@ -155,22 +140,36 @@ function semSequencia(guardado: LancamentoGuardado): Lancamento {
  * Sem banco para garantir as regras, quem garante é o código — as mesmas regras
  * do banco, conferidas pela mesma suíte de testes de contrato.
  */
+export interface OpcoesDaDemo {
+  /** Para saber quando outra aba do navegador gravou. */
+  outrasAbas?: OutrasAbas | null;
+  /**
+   * Como a demo começa quando não há nada guardado: com a família de exemplo
+   * (seis meses de gastos) ou vazia. Sem nada dito, vazia.
+   */
+  inicio?: "exemplo" | "vazia";
+  /** O dia de hoje, `AAAA-MM-DD` — o exemplo termina nele. */
+  hoje?: () => string;
+}
+
 export class RepositorioDemo implements Repositorio {
   private estado: EstadoDemo;
   private readonly observadores = new Set<() => void>();
+  private readonly hoje: () => string;
 
   constructor(
     private readonly armazenamento: Armazenamento | null = null,
-    outrasAbas: OutrasAbas | null = null,
+    opcoes: OpcoesDaDemo = {},
   ) {
+    this.hoje = opcoes.hoje ?? (() => hojeEmSaoPaulo());
     const guardado = carregar(armazenamento);
-    this.estado = guardado ?? estadoInicial();
+    this.estado = guardado ?? (opcoes.inicio === "exemplo" ? familiaDeExemplo(this.hoje()) : familiaVazia());
     // Guarda já a família nova: outra aba que abrir depois usa a mesma, com os
     // mesmos ids, em vez de inventar a sua
     if (!guardado) this.salvar();
     // Outra aba gravou: o que está em memória ficou velho. Relê sempre, e não só
     // quando alguém observa — senão a próxima gravação daqui apagaria a de lá.
-    outrasAbas?.observar(() => {
+    opcoes.outrasAbas?.observar(() => {
       const gravado = carregar(this.armazenamento);
       if (gravado) this.estado = gravado;
       for (const avisar of this.observadores) avisar();
@@ -310,6 +309,20 @@ export class RepositorioDemo implements Repositorio {
     }
     this.salvar();
     return structuredClone(regra);
+  }
+
+  /**
+   * Volta tudo à família de exemplo, como se a demo abrisse pela primeira vez.
+   * Devolve a função que desfaz: põe de volta o que havia antes.
+   */
+  restaurarExemplo(): () => void {
+    const antes = this.estado;
+    this.estado = familiaDeExemplo(this.hoje());
+    this.salvar();
+    return () => {
+      this.estado = antes;
+      this.salvar();
+    };
   }
 
   observarLancamentos(aoMudar: () => void): () => void {

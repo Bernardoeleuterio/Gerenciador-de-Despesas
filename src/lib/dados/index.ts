@@ -25,7 +25,11 @@ export async function criarRepositorio(config: ConfiguracaoRepositorio): Promise
     const { RepositorioDemo, outrasAbasDoNavegador } = await import("./demo");
     // Guardando no navegador, as outras abas também gravam: a demo fica de olho nelas
     const noNavegador = config.armazenamento !== null && typeof window !== "undefined";
-    return new RepositorioDemo(config.armazenamento, noNavegador ? outrasAbasDoNavegador() : null);
+    return new RepositorioDemo(config.armazenamento, {
+      outrasAbas: noNavegador ? outrasAbasDoNavegador() : null,
+      // Quem abre a demo pela primeira vez já encontra seis meses de exemplo
+      inicio: "exemplo",
+    });
   }
 
   const supabase = exigirConfigSupabase(config.supabaseUrl, config.supabaseChave);
@@ -64,6 +68,20 @@ export function obterRepositorio(): Promise<Repositorio> {
     throw erro;
   });
   return repositorioDaPagina;
+}
+
+/**
+ * Só na demo: volta tudo à família de exemplo, como na primeira visita.
+ * Devolve a função que desfaz. Na versão da família, não existe — lá os dados
+ * são de verdade.
+ */
+export async function restaurarDadosDeExemplo(): Promise<() => void> {
+  const repositorio = await obterRepositorio();
+  const { RepositorioDemo } = await import("./demo");
+  if (!(repositorio instanceof RepositorioDemo)) {
+    throw new Error("Só a demonstração tem dados de exemplo.");
+  }
+  return repositorio.restaurarExemplo();
 }
 
 function armazenamentoDoNavegador(): Armazenamento | null {

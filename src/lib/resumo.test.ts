@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Lancamento } from "@/lib/dados/repositorio";
-import { sorteador } from "../../tests/sorteio";
+import { sorteador } from "@/lib/sorteio";
 import { agruparPorDia, resumir } from "./resumo";
 
 let sequencia = 0;

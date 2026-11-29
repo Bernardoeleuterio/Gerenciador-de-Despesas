@@ -123,7 +123,7 @@ describe("RepositorioDemo no navegador", () => {
   it("outra aba lançou: esta relê o que foi guardado e avisa quem observa", async () => {
     const armazenamento = new ArmazenamentoEmMemoria();
     const abas = new OutrasAbasDeMentira();
-    const aqui = new RepositorioDemo(armazenamento, abas);
+    const aqui = new RepositorioDemo(armazenamento, { outrasAbas: abas });
     const ali = new RepositorioDemo(armazenamento);
     let avisos = 0;
     const parar = aqui.observarLancamentos(() => avisos++);
@@ -144,7 +144,7 @@ describe("RepositorioDemo no navegador", () => {
   it("relendo, a próxima gravação daqui não apaga o que a outra aba lançou", async () => {
     const armazenamento = new ArmazenamentoEmMemoria();
     const abas = new OutrasAbasDeMentira();
-    const aqui = new RepositorioDemo(armazenamento, abas);
+    const aqui = new RepositorioDemo(armazenamento, { outrasAbas: abas });
     const ali = new RepositorioDemo(armazenamento);
 
     await lancamento(ali);

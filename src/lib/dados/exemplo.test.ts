@@ -1,0 +1,163 @@
+import { describe, expect, it } from "vitest";
+import { diaDaSemana } from "@/lib/lancamento-rapido/datas";
+import { interpretar } from "@/lib/lancamento-rapido/interpretar";
+import { mesDe } from "@/lib/meses";
+import { resumir } from "@/lib/resumo";
+import { RepositorioDemo, type Armazenamento } from "./demo";
+import type { EstadoDemo } from "./estado-demo";
+import { familiaDeExemplo, MESES_DO_EXEMPLO } from "./exemplo";
+import { validarNovoLancamento } from "./validacao";
+
+const HOJE = "2026-11-28"; // sábado
+const MESES = ["2026-06", "2026-07", "2026-08", "2026-09", "2026-10", "2026-11"];
+const exemplo = familiaDeExemplo(HOJE);
+
+const categoria = new Map(exemplo.categorias.map((item) => [item.id, item.nome]));
+const doMes = (estado: EstadoDemo, mes: string) => estado.lancamentos.filter((l) => mesDe(l.data) === mes);
+/** O mês sem a ordem de criação, que depende de quantos meses vieram antes. */
+const semSequencia = (estado: EstadoDemo, mes: string) =>
+  doMes(estado, mes).map((lancamento) => ({ ...lancamento, sequencia: undefined }));
+const reais = (centavos: number) => centavos / 100;
+
+describe("família de exemplo", () => {
+  it("a mesma semente e o mesmo dia dão exatamente os mesmos dados", () => {
+    expect(familiaDeExemplo(HOJE)).toEqual(exemplo);
+    expect(familiaDeExemplo(HOJE, 7).lancamentos).not.toEqual(exemplo.lancamentos);
+  });
+
+  it("família, pessoas, categorias e contas têm os mesmos ids em qualquer dia", () => {
+    const outroDia = familiaDeExemplo("2027-03-02");
+    for (const parte of ["familia", "euId", "membros", "categorias", "contas", "convites"] as const) {
+      expect(outroDia[parte]).toEqual(exemplo[parte]);
+    }
+  });
+
+  it("um mês sai igual em qualquer dia em que a demo abrir", () => {
+    const umMesDepois = familiaDeExemplo("2026-12-15");
+    expect(semSequencia(umMesDepois, "2026-10")).toEqual(semSequencia(exemplo, "2026-10"));
+    // O mês de hoje vai até hoje; depois, continua de onde parou
+    const ontem = familiaDeExemplo("2026-11-27");
+    expect(semSequencia(ontem, "2026-11")).toEqual(
+      semSequencia(exemplo, "2026-11").filter((lancamento) => lancamento.data <= "2026-11-27"),
+    );
+  });
+
+  it(`${MESES_DO_EXEMPLO} meses: o de hoje, até hoje, e os cinco anteriores`, () => {
+    const meses = [...new Set(exemplo.lancamentos.map((lancamento) => mesDe(lancamento.data)))].sort();
+    expect(meses).toEqual(MESES);
+    expect(exemplo.lancamentos.every((lancamento) => lancamento.data <= HOJE)).toBe(true);
+  });
+
+  it("tudo passaria pela validação e aponta para o que existe na família", () => {
+    const contas = new Set(exemplo.contas.map((conta) => conta.id));
+    const membros = new Set(exemplo.membros.map((membro) => membro.id));
+    for (const { id, sequencia, ...lancamento } of exemplo.lancamentos) {
+      expect(() => validarNovoLancamento(lancamento)).not.toThrow();
+      expect(categoria.has(lancamento.categoriaId)).toBe(true);
+      expect(lancamento.contaId === null || contas.has(lancamento.contaId)).toBe(true);
+      expect(lancamento.pagoPor === null || membros.has(lancamento.pagoPor)).toBe(true);
+      expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+      expect(sequencia).toBeGreaterThan(0);
+    }
+    expect(new Set(exemplo.lancamentos.map((l) => l.id)).size).toBe(exemplo.lancamentos.length);
+    expect(exemplo.proximaSequencia).toBe(exemplo.lancamentos.length + 1);
+  });
+
+  it("as descrições são as que alguém digitaria: o parser chega na mesma categoria", () => {
+    const catalogo = { categorias: exemplo.categorias, contas: exemplo.contas, regras: [] };
+    for (const lancamento of exemplo.lancamentos) {
+      const entendido = interpretar(lancamento.descricao, HOJE, catalogo);
+      const esperada = categoria.get(lancamento.categoriaId) === "Outros" ? null : lancamento.categoriaId;
+      expect(entendido.categoriaId, lancamento.descricao).toBe(esperada);
+    }
+  });
+});
+
+describe("família de exemplo: parece de verdade", () => {
+  const completos = MESES.slice(0, -1); // o de hoje ainda não acabou
+  const descritos = (mes: string, descricao: string) => doMes(exemplo, mes).filter((l) => l.descricao === descricao);
+
+  it.each(completos)("%s: aluguel e condomínio no dia 10, uma vez só", (mes) => {
+    for (const conta of ["aluguel", "condomínio"]) {
+      expect(descritos(mes, conta).map((l) => l.data)).toEqual([`${mes}-10`]);
+    }
+  });
+
+  it.each(completos)("%s: mercado todo sábado", (mes) => {
+    const mercado = descritos(mes, "mercado");
+    expect(mercado.length).toBeGreaterThanOrEqual(4);
+    expect(mercado.every((l) => diaDaSemana(l.data) === 6)).toBe(true);
+  });
+
+  it.each(completos)("%s: entre R$ 4.500 e R$ 9.000 no mês", (mes) => {
+    const total = resumir(doMes(exemplo, mes)).despesasCentavos;
+    expect(reais(total)).toBeGreaterThan(4_500);
+    expect(reais(total)).toBeLessThan(9_000);
+  });
+
+  it("delivery é coisa de fim de semana (sexta a domingo)", () => {
+    const pratos = new Set(["ifood", "pizza", "hambúrguer", "sushi", "açaí"]);
+    const delivery = exemplo.lancamentos.filter((l) => pratos.has(l.descricao));
+    expect(delivery.length).toBeGreaterThan(20);
+    expect(delivery.every((l) => [5, 6, 0].includes(diaDaSemana(l.data)))).toBe(true);
+  });
+
+  it("a conta de luz muda de um mês para o outro", () => {
+    const luz = exemplo.lancamentos.filter((l) => l.descricao === "luz").map((l) => l.valorCentavos);
+    expect(luz).toHaveLength(MESES_DO_EXEMPLO);
+    expect(new Set(luz).size).toBe(MESES_DO_EXEMPLO);
+    expect(luz.every((valor) => valor >= 14_000 && valor <= 26_000)).toBe(true);
+  });
+
+  it("as duas pessoas pagam coisas, e às vezes ninguém em especial", () => {
+    const pagaram = new Set(exemplo.lancamentos.map((l) => l.pagoPor));
+    expect(pagaram).toEqual(new Set([...exemplo.membros.map((membro) => membro.id), null]));
+  });
+});
+
+describe("a demo começa com o exemplo", () => {
+  class EmMemoria implements Armazenamento {
+    readonly itens = new Map<string, string>();
+    getItem(chave: string) {
+      return this.itens.get(chave) ?? null;
+    }
+    setItem(chave: string, valor: string) {
+      this.itens.set(chave, valor);
+    }
+  }
+
+  it("sem nada guardado, a demo abre com os seis meses; o mês vem em ordem e fecha com o resumo", async () => {
+    const repo = new RepositorioDemo(new EmMemoria(), { inicio: "exemplo", hoje: () => HOJE });
+    const novembro = await repo.lancamentosDoMes("2026-11");
+    expect(novembro).toHaveLength(doMes(exemplo, "2026-11").length);
+    expect(novembro.map((l) => l.data)).toEqual([...novembro.map((l) => l.data)].sort().reverse());
+    expect(resumir(novembro).despesasCentavos).toBe(resumir(doMes(exemplo, "2026-11")).despesasCentavos);
+    expect(await repo.lancamentosDoMes("2026-05")).toEqual([]);
+  });
+
+  it("restaurar volta ao exemplo, e desfazer devolve o que havia", async () => {
+    const armazenamento = new EmMemoria();
+    const repo = new RepositorioDemo(armazenamento, { inicio: "exemplo", hoje: () => HOJE });
+    const [mercado] = await repo.categorias();
+    const meu = await repo.criarLancamento({
+      tipo: "despesa",
+      valorCentavos: 1_234,
+      data: HOJE,
+      descricao: "o que eu lancei",
+      categoriaId: mercado.id,
+    });
+
+    const desfazer = repo.restaurarExemplo();
+    const ids = async () => (await repo.lancamentosDoMes("2026-11")).map((l) => l.id);
+    expect(await ids()).not.toContain(meu.id);
+    expect(await ids()).toHaveLength(doMes(exemplo, "2026-11").length);
+    // E o que ficou guardado também é o exemplo
+    expect(await new RepositorioDemo(armazenamento).lancamentosDoMes("2026-11")).toHaveLength(
+      doMes(exemplo, "2026-11").length,
+    );
+
+    desfazer();
+    expect(await ids()).toContain(meu.id);
+    expect(await new RepositorioDemo(armazenamento).lancamentosDoMes("2026-11")).toContainEqual(meu);
+  });
+});

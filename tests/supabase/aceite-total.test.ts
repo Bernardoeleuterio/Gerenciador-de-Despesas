@@ -4,7 +4,7 @@ import type { Lancamento } from "@/lib/dados/repositorio";
 import { RepositorioSupabase } from "@/lib/dados/supabase";
 import { formatarReais } from "@/lib/formato";
 import { resumir } from "@/lib/resumo";
-import { sorteador } from "../sorteio";
+import { sorteador } from "@/lib/sorteio";
 import { novaPessoa, supabaseLocal } from "./local";
 
 /**
