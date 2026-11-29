@@ -53,6 +53,22 @@ jobs:
       - name: Testes de tela (Playwright, modo demo)
         run: npx playwright test
 
+      # O modo família antes do login: redirecionamento, manifest sem login e
+      # headers. O Supabase é um endereço de mentira — nenhum teste o chama.
+      - name: Build (modo família, Supabase de mentira)
+        run: npm run build
+        env:
+          NEXT_PUBLIC_MODO: familia
+          NEXT_PUBLIC_SUPABASE_URL: https://exemplo.supabase.co
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_exemplo
+
+      - name: Testes de tela (Playwright, modo família antes do login)
+        run: npm run test:tela:familia
+        env:
+          NEXT_PUBLIC_MODO: familia
+          NEXT_PUBLIC_SUPABASE_URL: https://exemplo.supabase.co
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_exemplo
+
   banco:
     name: Supabase local (migrações, advisor e contrato)
     runs-on: ubuntu-latest

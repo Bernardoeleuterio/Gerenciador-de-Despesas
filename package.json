@@ -10,6 +10,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:tela": "playwright test",
+    "test:tela:familia": "playwright test -c playwright.familia.config.ts",
     "prints": "node scripts/prints.mjs",
     "icones": "node scripts/icones.mjs",
     "criar-familia": "node --env-file=.env.local scripts/criar-familia.mjs"
