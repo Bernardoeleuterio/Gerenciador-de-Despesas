@@ -10,14 +10,14 @@ App para a família lançar gastos em segundos — digitando `50 ifood` — e ve
 
 <p align="center"><sub>Prints da demo, com dados fictícios.</sub></p>
 
-> 🚧 **Em desenvolvimento.** Por enquanto existem a fundação (estrutura, modos, testes e CI), o banco com RLS, a camada de dados dos dois modos, o login com Google por convite, a tela de membros, a tela de lançamento, o mês na tela em tempo real, a família de exemplo da demo e o app instalável no celular, com headers de segurança. A seguir: a versão da família no ar e em uso, e a demo pública.
+> 🚧 **Em desenvolvimento.** Por enquanto existem a fundação (estrutura, modos, testes e CI), o banco com RLS, a camada de dados dos dois modos, o login com Google por convite, a tela de membros, a tela de lançamento, o mês na tela em tempo real, a família de exemplo da demo, o app instalável no celular, os headers de segurança e a demo pronta para o público, com uma trava no build. A seguir: as duas versões no ar, e a família usando.
 
 ## Duas versões do mesmo código
 
 | | Família | Demo (portfólio) |
 | :--- | :--- | :--- |
 | **Dados** | Reais, no Supabase | Fictícios, no navegador de quem visita |
-| **Entrada** | Login com Google, só por convite | Direto, sem login |
+| **Entrada** | Login com Google, só por convite | "Entrar como visitante", sem conta |
 | **Backend** | Supabase (Auth, RLS, Realtime) | Nenhum |
 
 O modo vem da variável `NEXT_PUBLIC_MODO`. Sem ela, o app sobe em **demo** — o modo que nunca toca em dado real. Um valor inválido derruba o build na hora, em vez de cair num modo que ninguém escolheu.
@@ -43,6 +43,13 @@ Quem abre a demo encontra a Família Demo com seis meses de gastos que parecem d
 - **Os prints deste README saem da demo,** com o relógio parado em 28/11/2026: `npm run prints` refaz os prints sempre com os mesmos dados.
 
 O gerador cresce junto com o app: receitas, contas fixas, parcelas e orçamentos entram nas etapas deles.
+
+### A demo pública
+
+Quem chega vê uma tela de entrada, como o login da família, e entra como visitante — sem conta nem senha: o navegador só lembra que a pessoa já passou por ali, e "Sair" volta para a entrada. No alto de toda tela, uma faixa avisa: *Modo demonstração — dados fictícios, nada sai do seu navegador*.
+
+- **Nada sai do navegador mesmo:** um teste de tela usa a demo de ponta a ponta — entra, lança, edita, muda de mês, restaura o exemplo, abre os membros — e falha se qualquer requisição sair do próprio app.
+- **Nem a URL do Supabase vai junto:** uma trava no fim do build derruba o build da demo se houver variável do Supabase, do Telegram ou de LLM no ambiente, ou URL de projeto Supabase ou chave em qualquer arquivo gerado (veja [Segurança](#segurança)).
 
 ## Lançamento rápido
 
@@ -117,7 +124,7 @@ Abre em <http://localhost:3000>, em modo demo. Para o modo família, veja [Confi
 | `npm run test:tela:familia` | Os do modo família antes do login (redirecionamento, manifest, headers), depois de um build em modo família |
 | `npm run prints` | Refaz os prints do README a partir da demo, num dia fixo (também depois do build) |
 | `npm run lint` | ESLint |
-| `npm run build` | Build de produção |
+| `npm run build` | Build de produção, com a trava do build no fim |
 | `npm run icones` | Refaz os ícones do app a partir do desenho em `scripts/icones.mjs` |
 | `npm run criar-familia` | Cria a família e o convite do admin (uma vez, no modo família) |
 
@@ -139,12 +146,20 @@ Uma vez, para o projeto de verdade:
 
 Com a família configurada e testada no `npm run dev`:
 
-1. **Vercel:** *Add New › Project* e importe este repositório (o Next.js é detectado sozinho).
+1. **Vercel:** *Add New › Project* e importe este repositório (o Next.js é detectado sozinho), com um nome que não dê para adivinhar a partir do endereço da demo.
 2. **Variáveis**, só no ambiente *Production*: `NEXT_PUBLIC_MODO=familia`, `NEXT_PUBLIC_SUPABASE_URL` e `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. Mais nada: a chave secreta e o e-mail do admin ficam no `.env.local`, só para o seed. Sem essas variáveis, os previews de branch sobem em demo.
 3. **Deploy.** Com o endereço de produção em mãos, volte em *Supabase › Authentication › URL Configuration*: o *Site URL* passa a ser esse endereço, e `https://<endereço>/auth/callback` entra nas *Redirect URLs*.
 4. **No celular de cada um:** abrir o endereço, entrar com o Google e [instalar](#no-celular-como-app).
 
 O endereço da família não vai para o README nem para o portfólio: sem convite ninguém entra, mas também não precisa saber onde fica.
+
+## Pondo a demo no ar (Vercel)
+
+Um segundo projeto na Vercel, apontando para o mesmo repositório:
+
+1. *Add New › Project* e importe este repositório de novo, agora com o nome da demo.
+2. **Uma variável só:** `NEXT_PUBLIC_MODO=demo`. Nenhuma do Supabase, do Telegram ou de LLM — se aparecer uma, a trava do build derruba o deploy.
+3. **Deploy.** Daí em diante, cada push na `main` atualiza as duas versões.
 
 ## Banco de dados
 
@@ -167,11 +182,12 @@ src/lib/          regras e configuração, sem tela (modo.ts, resumo.ts, seguran
 src/lib/dados/    a interface Repositorio, as duas implementações e a família de exemplo da demo
 src/lib/lancamento-rapido/  o parser do campo de lançamento ("50 ifood")
 src/lib/supabase/ os clientes do Supabase: navegador (cookies) e servidor
-scripts/          o seed da família (npm run criar-familia), os prints do README (npm run prints) e os ícones (npm run icones)
+scripts/          o seed da família (npm run criar-familia), os prints do README (npm run prints), os ícones (npm run icones) e a trava do build
 supabase/         configuração e migrações do banco (Supabase CLI)
 tests/banco/      testes do schema, do RLS e dos convites num Postgres em memória
 tests/contrato/   a suíte que demo e Supabase precisam passar igual
 tests/supabase/   login por convite, tempo real e o total contra o banco, no Supabase local do CI
+tests/build/      a trava do build, contra builds de mentira
 e2e/              testes de tela no navegador (Playwright): a demo e, em e2e/familia, o modo família antes do login
 public/icones/    os ícones do Android, gerados por npm run icones
 docs/prints/      os prints do README, tirados da demo
@@ -188,3 +204,4 @@ docs/prints/      os prints do README, tirados da demo
 - **Headers em toda resposta** (`src/lib/seguranca.ts`, aplicados no `next.config.ts`): uma CSP em que o navegador só conversa com o próprio app — e, na família, com o Supabase do projeto, API e tempo real —, sem script de fora; `frame-ancestors 'none'`, para ninguém pôr o app dentro de um iframe; e `Referrer-Policy: same-origin`, para o endereço não vazar para outros sites.
 - **CSP sem nonce, de propósito:** as páginas saem prontas do build (`cacheComponents`), e um nonce obrigaria a montar cada página a cada visita. Por isso o script inline do próprio Next passa com `'unsafe-inline'`. Um teste de tela usa o app de ponta a ponta e falha se a CSP bloquear qualquer coisa — foi ele que achou o teste de `new Function` do Zod, desligado com `jitless`.
 - A versão da família não aparece em busca (`noindex`, no header e na página).
+- **Trava no build** (`scripts/verificar-build.mjs`, no fim do `npm run build` — no CI e na Vercel também): o build da demo falha se o ambiente tiver variável do Supabase, do Telegram ou de LLM, ou se qualquer arquivo gerado tiver URL de projeto Supabase ou chave. Não é cuidado à toa: com a URL e a chave no ambiente, o build da demo as colava em três arquivos que vão para o navegador, mesmo sem nunca chamá-las. No build da família, a trava procura chave secreta no que vai para o navegador. O log diz onde achou, nunca o valor.
