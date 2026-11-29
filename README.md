@@ -10,7 +10,7 @@ App para a família lançar gastos em segundos — digitando `50 ifood` — e ve
 
 <p align="center"><sub>Prints da demo, com dados fictícios.</sub></p>
 
-> 🚧 **Em desenvolvimento.** Por enquanto existem a fundação (estrutura, modos, testes e CI), o banco com RLS, a camada de dados dos dois modos, o login com Google por convite, a tela de membros, a tela de lançamento, o mês na tela em tempo real e a família de exemplo da demo. A seguir: o app instalável no celular (PWA) e no ar.
+> 🚧 **Em desenvolvimento.** Por enquanto existem a fundação (estrutura, modos, testes e CI), o banco com RLS, a camada de dados dos dois modos, o login com Google por convite, a tela de membros, a tela de lançamento, o mês na tela em tempo real, a família de exemplo da demo e o app instalável no celular, com headers de segurança. A seguir: a versão da família no ar e em uso, e a demo pública.
 
 ## Duas versões do mesmo código
 
@@ -71,6 +71,17 @@ A tela inicial mostra o mês: o gasto total em destaque, os gastos por categoria
 - **Tempo real.** O que uma pessoa lança, a outra vê sem recarregar. Na família, pelo Supabase Realtime: inclusão e alteração chegam filtradas pela família, e o Realtime confere o RLS de quem ouve. Exclusão chega só com o id (é uma limitação do Realtime), então o aviso nunca traz dado: quem recebe busca o mês de novo, e o RLS decide o que volta. Na demo, o mesmo vale entre abas do navegador, pelo evento `storage`.
 - **O aceite:** no CI, um mês com mais lançamentos do que cabem numa resposta da API (1.000), com centavos quebrados, valores enormes, receitas e previstos, e o total do `resumir()` é conferido contra um `select sum(...)` direto no Postgres.
 
+## No celular, como app
+
+O app se instala direto do navegador, sem loja (é um PWA): ganha ícone na tela inicial e abre sem a barra do navegador.
+
+- **Android (Chrome):** menu ⋮ › *Instalar app* (ou *Adicionar à tela inicial*).
+- **iPhone (Safari):** Compartilhar › *Adicionar à Tela de Início*.
+
+O manifest (`src/app/manifest.ts`) e os ícones saem de um desenho só — um recibo com as barras do "por categoria" —, e `npm run icones` gera todos os tamanhos: favicon, iPhone, Android e o *maskable*, que o Android recorta no formato do aparelho. Não há service worker: a família usa com internet, e o Chrome e o Safari instalam sem ele.
+
+Os testes de tela pedem ao próprio Chrome a lista do que impede a instalação, e ela precisa vir vazia — na demo e na tela de login da família. O manifest fica fora do login: o navegador o busca sem os cookies da sessão, e um redirecionamento para `/entrar` impediria a instalação. Um teste garante isso.
+
 ## Login só por convite
 
 Na versão da família, entrar tem um caminho só: um convite para o seu e-mail do Google.
@@ -85,7 +96,7 @@ A sessão fica em cookies (`@supabase/ssr`): o `proxy.ts` renova o token e manda
 
 ## Stack
 
-Next.js 16 (App Router) · TypeScript · Tailwind CSS 4 · Supabase · Vitest · GitHub Actions
+Next.js 16 (App Router) · TypeScript · Tailwind CSS 4 · Supabase · Vitest · Playwright · GitHub Actions
 
 ## Rodando localmente
 
@@ -103,9 +114,11 @@ Abre em <http://localhost:3000>, em modo demo. Para o modo família, veja [Confi
 | `npm run dev` | Servidor de desenvolvimento |
 | `npm test` | Testes (Vitest) |
 | `npm run test:tela` | Testes de tela no navegador (Playwright), depois de um build em modo demo |
+| `npm run test:tela:familia` | Os do modo família antes do login (redirecionamento, manifest, headers), depois de um build em modo família |
 | `npm run prints` | Refaz os prints do README a partir da demo, num dia fixo (também depois do build) |
 | `npm run lint` | ESLint |
 | `npm run build` | Build de produção |
+| `npm run icones` | Refaz os ícones do app a partir do desenho em `scripts/icones.mjs` |
 | `npm run criar-familia` | Cria a família e o convite do admin (uma vez, no modo família) |
 
 ## Configurando a versão da família
@@ -113,7 +126,7 @@ Abre em <http://localhost:3000>, em modo demo. Para o modo família, veja [Confi
 Uma vez, para o projeto de verdade:
 
 1. **Supabase:** crie um projeto e aplique as migrações: `npx supabase login`, `npx supabase link --project-ref <ref>` e `npx supabase db push`.
-2. **Google Cloud:** em *APIs e serviços › Credenciais*, crie um ID do cliente OAuth do tipo *Aplicativo da Web*, com o URI de redirecionamento `https://<ref>.supabase.co/auth/v1/callback`.
+2. **Google Cloud:** em *APIs e serviços › Credenciais*, crie um ID do cliente OAuth do tipo *Aplicativo da Web*, com o URI de redirecionamento `https://<ref>.supabase.co/auth/v1/callback`. Enquanto o app do Google estiver *em teste*, só entra quem estiver na lista de usuários de teste: cadastre lá o Gmail de cada pessoa da família.
 3. **Supabase › Authentication:**
    - *Sign In / Providers:* ligue o **Google** com o ID e a chave secreta do cliente, e desligue o **Email** (ninguém entra com senha).
    - *URL Configuration:* *Site URL* `http://localhost:3000` e, em *Redirect URLs*, `http://localhost:3000/auth/callback` (e o endereço de produção, quando houver).
@@ -121,6 +134,17 @@ Uma vez, para o projeto de verdade:
 4. **`.env.local`:** copie o `.env.example`, ponha `NEXT_PUBLIC_MODO=familia` e preencha as variáveis do Supabase e do seed.
 5. **Seed:** `npm run criar-familia`. Depois, apague a `SUPABASE_SECRET_KEY` do `.env.local`.
 6. `npm run dev` e entre com o Google usando o `ADMIN_EMAIL`. Os outros, você convida pela tela de membros.
+
+## Colocando a família no ar (Vercel)
+
+Com a família configurada e testada no `npm run dev`:
+
+1. **Vercel:** *Add New › Project* e importe este repositório (o Next.js é detectado sozinho).
+2. **Variáveis**, só no ambiente *Production*: `NEXT_PUBLIC_MODO=familia`, `NEXT_PUBLIC_SUPABASE_URL` e `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. Mais nada: a chave secreta e o e-mail do admin ficam no `.env.local`, só para o seed. Sem essas variáveis, os previews de branch sobem em demo.
+3. **Deploy.** Com o endereço de produção em mãos, volte em *Supabase › Authentication › URL Configuration*: o *Site URL* passa a ser esse endereço, e `https://<endereço>/auth/callback` entra nas *Redirect URLs*.
+4. **No celular de cada um:** abrir o endereço, entrar com o Google e [instalar](#no-celular-como-app).
+
+O endereço da família não vai para o README nem para o portfólio: sem convite ninguém entra, mas também não precisa saber onde fica.
 
 ## Banco de dados
 
@@ -135,22 +159,23 @@ Os testes em `tests/banco/` sobem um Postgres em memória ([PGlite](https://pgli
 ## Estrutura
 
 ```text
-src/app/          telas (App Router): início, entrar, membros e a volta do login
+src/app/          telas (App Router): início, entrar, membros e a volta do login; o manifest e os ícones
 src/app/_inicio/  a tela do dia a dia: o mês em números, a lista dia a dia, a edição e o campo de lançamento
 src/componentes/  pedaços de tela usados em mais de um lugar
 src/proxy.ts      renova a sessão e manda para o login (modo família)
-src/lib/          regras e configuração, sem tela (modo.ts, resumo.ts)
+src/lib/          regras e configuração, sem tela (modo.ts, resumo.ts, seguranca.ts)
 src/lib/dados/    a interface Repositorio, as duas implementações e a família de exemplo da demo
 src/lib/lancamento-rapido/  o parser do campo de lançamento ("50 ifood")
 src/lib/supabase/ os clientes do Supabase: navegador (cookies) e servidor
-scripts/          o seed da família (npm run criar-familia) e os prints do README (npm run prints)
+scripts/          o seed da família (npm run criar-familia), os prints do README (npm run prints) e os ícones (npm run icones)
 supabase/         configuração e migrações do banco (Supabase CLI)
 tests/banco/      testes do schema, do RLS e dos convites num Postgres em memória
 tests/contrato/   a suíte que demo e Supabase precisam passar igual
 tests/supabase/   login por convite, tempo real e o total contra o banco, no Supabase local do CI
-e2e/              testes de tela no navegador (Playwright), no modo demo
+e2e/              testes de tela no navegador (Playwright): a demo e, em e2e/familia, o modo família antes do login
+public/icones/    os ícones do Android, gerados por npm run icones
 docs/prints/      os prints do README, tirados da demo
-.github/workflows CI: lint, testes, build, testes de tela, auditoria e Supabase local
+.github/workflows CI: lint, testes, auditoria, build e testes de tela nos dois modos, e o Supabase local
 ```
 
 ## Segurança
@@ -160,3 +185,6 @@ docs/prints/      os prints do README, tirados da demo
 - Cadastro fechado: sem convite, o Supabase Auth nem cria a conta; e quem tem conta sem família não vê nada (RLS).
 - O CI barra dependência de produção com vulnerabilidade alta ou crítica (`npm audit`).
 - O RLS tem teste automatizado: a família A não lê, não cria e não altera nada da família B.
+- **Headers em toda resposta** (`src/lib/seguranca.ts`, aplicados no `next.config.ts`): uma CSP em que o navegador só conversa com o próprio app — e, na família, com o Supabase do projeto, API e tempo real —, sem script de fora; `frame-ancestors 'none'`, para ninguém pôr o app dentro de um iframe; e `Referrer-Policy: same-origin`, para o endereço não vazar para outros sites.
+- **CSP sem nonce, de propósito:** as páginas saem prontas do build (`cacheComponents`), e um nonce obrigaria a montar cada página a cada visita. Por isso o script inline do próprio Next passa com `'unsafe-inline'`. Um teste de tela usa o app de ponta a ponta e falha se a CSP bloquear qualquer coisa — foi ele que achou o teste de `new Function` do Zod, desligado com `jitless`.
+- A versão da família não aparece em busca (`noindex`, no header e na página).
