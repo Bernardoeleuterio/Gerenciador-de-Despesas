@@ -61,7 +61,7 @@ export function supabaseLocal() {
       semErro(await admin.from("convites").insert({ familia_id: familiaId, email, apelido, papel }));
     },
 
-    /** Faz o papel do primeiro login com o Google: cria a conta, com e-mail já confirmado. */
+    /** Como o admin cria o login no painel do Supabase: conta com e-mail já confirmado. */
     async criarConta(pessoa: Pessoa): Promise<string> {
       const { data, error } = await admin.auth.admin.createUser({
         email: pessoa.email,

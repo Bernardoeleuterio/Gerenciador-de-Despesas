@@ -8,7 +8,7 @@ import { expect, test } from "@playwright/test";
 test("sem login, qualquer página leva para o login", async ({ page }) => {
   await page.goto("/");
   await expect(page).toHaveURL(/\/entrar$/);
-  await expect(page.getByRole("button", { name: "Entrar com o Google" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Entrar", exact: true })).toBeVisible();
 });
 
 test("o manifest abre sem login — senão não daria para instalar o app", async ({ request }) => {
@@ -30,7 +30,7 @@ test("a tela de login já é instalável, e a CSP não bloqueia nada nela", asyn
   });
 
   await page.goto("/entrar");
-  await expect(page.getByRole("button", { name: "Entrar com o Google" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Entrar", exact: true })).toBeVisible();
   const cdp = await page.context().newCDPSession(page);
   const { installabilityErrors } = await cdp.send("Page.getInstallabilityErrors");
   expect(installabilityErrors).toEqual([]);

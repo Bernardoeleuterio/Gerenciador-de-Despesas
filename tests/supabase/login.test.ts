@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { RepositorioSupabase } from "@/lib/dados/supabase";
+import { motivoDaFalha } from "@/lib/supabase/entrada";
 import { criarFamilia } from "../../scripts/criar-familia.mjs";
 import { novaPessoa, supabaseLocal } from "./local";
 
 /**
  * O login por convite de ponta a ponta, no Supabase local do CI: o hook do
- * Auth, os gatilhos que transformam convite em membro e o seed. O cadastro com
- * e-mail e senha faz o papel do login com o Google, que não roda no CI.
+ * Auth, os gatilhos que transformam convite em membro e o seed. Aqui o cadastro
+ * fica aberto (no projeto de verdade, só o admin cria contas), para provar que,
+ * mesmo assim, o hook barra quem não tem convite.
  */
 const local = supabaseLocal();
 
@@ -54,6 +56,25 @@ describe.runIf(local)("login por convite (Supabase local)", () => {
       codigo: "sem_permissao",
     });
     await expect(repo.removerMembro(daDona.id)).rejects.toMatchObject({ codigo: "sem_permissao" });
+  });
+
+  it("senha errada e e-mail sem conta dão o mesmo erro, e a tela diz só que não conferem", async () => {
+    const familia = await local!.novaFamilia();
+    const ana = novaPessoa("ana");
+    await local!.convidar(familia, ana.email, "Ana");
+    await local!.criarConta(ana);
+
+    const senhaErrada = await local!.anonimo().auth.signInWithPassword({
+      email: ana.email,
+      password: "senha-errada",
+    });
+    const semConta = await local!.anonimo().auth.signInWithPassword({
+      email: novaPessoa("ninguem").email,
+      password: "qualquer-uma",
+    });
+    expect(motivoDaFalha(senhaErrada.error!)).toBe("credenciais");
+    expect(motivoDaFalha(semConta.error!)).toBe("credenciais");
+    expect(senhaErrada.error!.message).toBe(semConta.error!.message);
   });
 
   it("quem foi removido ainda entra, mas não vê família nenhuma", async () => {
