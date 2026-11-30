@@ -2,6 +2,8 @@
 
 App para a família lançar gastos em segundos — digitando `50 ifood` — e ver, no fim do mês, quanto foi gasto, em quê e por quem.
 
+**Demonstração:** <https://gerenciador-de-despesas-demo.vercel.app> — uma família de exemplo, com dados fictícios que ficam só no seu navegador.
+
 <p align="center">
   <img src="docs/prints/mes.png" width="260" alt="O mês na demo: gasto total, por categoria e por pessoa">
   <img src="docs/prints/lista-escuro.png" width="260" alt="A lista do mês dia a dia, no tema escuro">
@@ -10,7 +12,7 @@ App para a família lançar gastos em segundos — digitando `50 ifood` — e ve
 
 <p align="center"><sub>Prints da demo, com dados fictícios.</sub></p>
 
-> 🚧 **Em desenvolvimento.** Por enquanto existem a fundação (estrutura, modos, testes e CI), o banco com RLS, a camada de dados dos dois modos, o login com Google por convite, a tela de membros, a tela de lançamento, o mês na tela em tempo real, a família de exemplo da demo, o app instalável no celular, os headers de segurança e a demo pronta para o público, com uma trava no build. A seguir: as duas versões no ar, e a família usando.
+> 🚧 **Em desenvolvimento.** Por enquanto existem a fundação (estrutura, modos, testes e CI), o banco com RLS, a camada de dados dos dois modos, o login com Google por convite, a tela de membros, a tela de lançamento, o mês na tela em tempo real, a família de exemplo da demo, o app instalável no celular, os headers de segurança e a demo pública no ar, com uma trava no build. A seguir: a versão da família no ar, e a família usando.
 
 ## Duas versões do mesmo código
 
