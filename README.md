@@ -12,7 +12,7 @@ App para a família lançar gastos em segundos — digitando `50 ifood` — e ve
 
 <p align="center"><sub>Prints da demo, com dados fictícios.</sub></p>
 
-> 🚧 **Em desenvolvimento.** Por enquanto existem a fundação (estrutura, modos, testes e CI), o banco com RLS, a camada de dados dos dois modos, o login por convite, a tela de membros, a tela de lançamento, o mês na tela em tempo real, a família de exemplo da demo, o app instalável no celular, os headers de segurança e a demo pública no ar, com uma trava no build. A seguir: a versão da família no ar, e a família usando.
+> 🚧 **Em desenvolvimento.** Por enquanto existem a fundação (estrutura, modos, testes e CI), o banco com RLS, a camada de dados dos dois modos, o login por convite, a tela de membros, a tela de lançamento, o mês na tela em tempo real, a família de exemplo da demo, o app instalável no celular, os headers de segurança e a demo pública no ar, com uma trava no build, e a versão da família no ar. A seguir: a família usando por algumas semanas, antes das próximas funcionalidades.
 
 ## Duas versões do mesmo código
 
