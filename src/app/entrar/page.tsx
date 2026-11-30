@@ -1,9 +1,8 @@
 import type { Metadata } from "next";
-import { Suspense } from "react";
 import { BotaoEntrarComoVisitante } from "@/componentes/demo";
 import { SeloDoModo } from "@/componentes/selo-do-modo";
 import { MODO } from "@/lib/modo";
-import { AvisoDeErro, BotaoGoogle } from "./entrar";
+import { FormularioDeEntrada } from "./entrar";
 
 export const metadata: Metadata = { title: "Entrar — Gerenciador de Despesas" };
 
@@ -24,20 +23,17 @@ export default function Entrar() {
           </p>
           <BotaoEntrarComoVisitante />
           <p className="text-sm text-zinc-500">
-            Na versão da família, o login é com o Google, e só entra quem foi convidado.
+            Na versão da família, cada pessoa entra com e-mail e senha, e só quem o admin da família cadastrou.
           </p>
         </>
       ) : (
         <>
           <p className="text-lg leading-relaxed text-zinc-600 dark:text-zinc-400">
-            Entre com a conta Google que o admin da família convidou.
+            Entre com o e-mail e a senha que o admin da família criou para você.
           </p>
-          <Suspense fallback={null}>
-            <AvisoDeErro />
-          </Suspense>
-          <BotaoGoogle />
+          <FormularioDeEntrada />
           <p className="text-sm text-zinc-500">
-            Primeira vez? Peça ao admin da família para convidar o seu e-mail do Google.
+            Esqueceu a senha ou ainda não tem acesso? Fale com o admin da família.
           </p>
         </>
       )}

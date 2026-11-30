@@ -6,7 +6,7 @@ export function mensagemDoErro(erro: unknown): string {
   return "Algo deu errado. Tente de novo.";
 }
 
-/** Entrou com o Google, mas não é membro de família nenhuma (sem convite, ou removido). */
+/** Entrou, mas não é membro de família nenhuma (sem convite, ou removido). */
 export function semFamilia(erro: unknown): boolean {
   return erro instanceof ErroRepositorio && erro.codigo === "sem_permissao";
 }

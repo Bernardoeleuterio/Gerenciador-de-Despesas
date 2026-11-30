@@ -6,10 +6,11 @@
 //   NEXT_PUBLIC_SUPABASE_URL   a URL do projeto
 //   SUPABASE_SECRET_KEY        a chave secreta — só aqui, nunca no app
 //   FAMILIA_NOME               ex.: Família Silva
-//   ADMIN_EMAIL                o seu e-mail do Google (fica fora do repositório)
+//   ADMIN_EMAIL                o seu e-mail, que vira o seu login (fica fora do repositório)
 //   ADMIN_APELIDO              como você aparece no app
 //
-// Depois é só entrar no app com o Google: o convite vira membro (admin).
+// Depois, crie o seu login no Supabase (Authentication › Users › Add user) com
+// esse e-mail e uma senha: o convite vira membro (admin).
 
 import { createClient } from "@supabase/supabase-js";
 import { pathToFileURL } from "node:url";
@@ -75,7 +76,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       email: process.env.ADMIN_EMAIL,
       apelido: process.env.ADMIN_APELIDO,
     });
-    console.log("Família criada. Agora entre no app com o Google usando o ADMIN_EMAIL.");
+    console.log("Família criada. Agora crie o seu login no Supabase com o ADMIN_EMAIL e entre no app.");
   } catch (erro) {
     console.error("Não deu para criar a família:", erro instanceof Error ? erro.message : erro);
     process.exit(1);

@@ -1,6 +1,6 @@
 /**
  * A entrada da demo: quem chega vê a tela de entrar e entra como visitante,
- * como na versão da família, que entra com o Google. Não é login — não há
+ * como na versão da família, que entra com e-mail e senha. Não é login — não há
  * conta nem senha: o navegador só guarda que a pessoa já passou pela entrada.
  */
 

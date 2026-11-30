@@ -1,10 +1,11 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { exigirConfigSupabase, type ConfigSupabase } from "./config";
+import { motivoDaFalha, type FalhaNaEntrada } from "./entrada";
 
 /**
  * O cliente do Supabase no navegador (modo família). A sessão fica em cookies,
- * e não no localStorage: assim o servidor (proxy e /auth/callback) enxerga o
- * mesmo login. No navegador, é sempre o mesmo cliente.
+ * e não no localStorage: assim o servidor (o proxy) enxerga o mesmo login. No
+ * navegador, é sempre o mesmo cliente.
  *
  * Carregado sob demanda: a demo nunca baixa o código do Supabase.
  */
@@ -17,6 +18,20 @@ export async function supabaseDoNavegador(config?: ConfigSupabase): Promise<Supa
     );
   const { createBrowserClient } = await import("@supabase/ssr");
   return createBrowserClient(url, chave);
+}
+
+/** Entra com e-mail e senha. Devolve null se entrou, ou o motivo da falha. */
+export async function entrarComSenha(email: string, senha: string): Promise<FalhaNaEntrada | null> {
+  try {
+    const supabase = await supabaseDoNavegador();
+    const { error } = await supabase.auth.signInWithPassword({
+      email: email.trim().toLowerCase(),
+      password: senha,
+    });
+    return error ? motivoDaFalha(error) : null;
+  } catch {
+    return "indisponivel";
+  }
 }
 
 /** Sai da conta e carrega o login do zero: o repositório da página vai junto. */

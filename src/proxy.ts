@@ -4,7 +4,7 @@ import { MODO } from "@/lib/modo";
 import { configSupabaseDoBuild } from "@/lib/supabase/config";
 
 /** O que abre sem login. */
-const ABERTAS = ["/entrar", "/auth/"];
+const ABERTAS = ["/entrar"];
 
 /**
  * Antes de cada página (modo família): renova a sessão quando o token vence e

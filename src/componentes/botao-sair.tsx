@@ -8,7 +8,7 @@ import { sairComoVisitante } from "@/lib/visitante";
 import { botaoDiscreto } from "./estilos";
 
 /**
- * Na família, sai da conta do Google. Na demo, volta para a entrada — os
+ * Na família, sai da conta. Na demo, volta para a entrada — os
  * dados de exemplo continuam no navegador.
  */
 export function BotaoSair() {

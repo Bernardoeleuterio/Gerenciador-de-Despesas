@@ -263,7 +263,7 @@ function FormularioDeConvite({ depoisDeConvidar }: { depoisDeConvidar: () => Pro
         texto:
           MODO === "demo"
             ? `Convite para ${criado.apelido} criado. Na demonstração, ele fica pendente: ninguém recebe nada.`
-            : `Pronto: ${criado.apelido} já pode entrar com o Google usando ${criado.email}.`,
+            : `Convite para ${criado.apelido} criado. Agora crie o login no Supabase (Authentication › Users › Add user), com ${criado.email} e uma senha.`,
       });
     } catch (falha) {
       setResultado({ ok: false, texto: mensagemDoErro(falha) });
@@ -279,18 +279,20 @@ function FormularioDeConvite({ depoisDeConvidar }: { depoisDeConvidar: () => Pro
           Convidar alguém
         </h2>
         <p className="text-sm text-zinc-600 dark:text-zinc-400">
-          A pessoa entra com a conta Google desse e-mail — sem senha nova para lembrar.
+          {MODO === "demo"
+            ? "Na versão da família, o convite libera o e-mail, e o admin cria o login da pessoa com uma senha."
+            : "O convite libera o e-mail. Depois, crie o login da pessoa no Supabase, com esse e-mail e uma senha."}
         </p>
       </div>
       <form className="flex flex-col gap-3" onSubmit={convidar}>
         <label className="flex flex-col gap-1 text-sm">
-          E-mail do Google
+          E-mail
           <input
             className={campo}
             type="email"
             required
             autoComplete="off"
-            placeholder="nome@gmail.com"
+            placeholder="nome@exemplo.com"
             value={convite.email}
             onChange={(e) => setConvite({ ...convite, email: e.target.value })}
           />
