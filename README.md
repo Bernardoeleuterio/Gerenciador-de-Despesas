@@ -12,14 +12,14 @@ App para a família lançar gastos em segundos — digitando `50 ifood` — e ve
 
 <p align="center"><sub>Prints da demo, com dados fictícios.</sub></p>
 
-> 🚧 **Em desenvolvimento.** Por enquanto existem a fundação (estrutura, modos, testes e CI), o banco com RLS, a camada de dados dos dois modos, o login com Google por convite, a tela de membros, a tela de lançamento, o mês na tela em tempo real, a família de exemplo da demo, o app instalável no celular, os headers de segurança e a demo pública no ar, com uma trava no build. A seguir: a versão da família no ar, e a família usando.
+> 🚧 **Em desenvolvimento.** Por enquanto existem a fundação (estrutura, modos, testes e CI), o banco com RLS, a camada de dados dos dois modos, o login por convite, a tela de membros, a tela de lançamento, o mês na tela em tempo real, a família de exemplo da demo, o app instalável no celular, os headers de segurança e a demo pública no ar, com uma trava no build. A seguir: a versão da família no ar, e a família usando.
 
 ## Duas versões do mesmo código
 
 | | Família | Demo (portfólio) |
 | :--- | :--- | :--- |
 | **Dados** | Reais, no Supabase | Fictícios, no navegador de quem visita |
-| **Entrada** | Login com Google, só por convite | "Entrar como visitante", sem conta |
+| **Entrada** | E-mail e senha, que só o admin cria | "Entrar como visitante", sem conta |
 | **Backend** | Supabase (Auth, RLS, Realtime) | Nenhum |
 
 O modo vem da variável `NEXT_PUBLIC_MODO`. Sem ela, o app sobe em **demo** — o modo que nunca toca em dado real. Um valor inválido derruba o build na hora, em vez de cair num modo que ninguém escolheu.
@@ -93,13 +93,13 @@ Os testes de tela pedem ao próprio Chrome a lista do que impede a instalação,
 
 ## Login só por convite
 
-Na versão da família, entrar tem um caminho só: um convite para o seu e-mail do Google.
+Na versão da família, cada pessoa entra com e-mail e senha — e ninguém cria a própria conta: o cadastro do Supabase Auth fica desligado, e quem cria os logins é o admin.
 
 1. O admin convida, na tela de membros, o e-mail e o apelido da pessoa.
-2. A pessoa entra com o Google. Antes de criar a conta, o hook *Before User Created* do Supabase Auth confere o convite: sem convite, a conta nem nasce.
-3. Com a conta criada (e-mail confirmado pelo Google), um gatilho no banco transforma o convite em membro da família, com o apelido e o papel combinados.
+2. O admin cria o login dela no painel do Supabase, com esse e-mail e uma senha. E se o cadastro um dia for ligado por engano, o hook *Before User Created* ainda barra quem não tem convite: a conta nem nasce.
+3. Com a conta criada, um gatilho no banco transforma o convite em membro da família, com o apelido e o papel combinados. A pessoa entra uma vez no celular, e a sessão fica.
 
-O app não insere membro direto, e o admin não remove a si mesmo nem perde o próprio papel. A família e o convite do primeiro admin nascem de um seed (`npm run criar-familia`) que lê o e-mail do `.env.local` — e-mail de verdade não entra no repositório.
+O app não insere membro direto, e o admin não remove a si mesmo nem perde o próprio papel. A família e o convite do primeiro admin nascem de um seed que lê o e-mail do `.env.local` — e-mail de verdade não entra no repositório. Na tela de entrar, senha errada e e-mail sem conta dão a mesma mensagem: a tela não conta quem tem conta.
 
 A sessão fica em cookies (`@supabase/ssr`): o `proxy.ts` renova o token e manda para `/entrar` quem não entrou. É uma conferência de conveniência; quem protege os dados é o RLS.
 
@@ -135,14 +135,14 @@ Abre em <http://localhost:3000>, em modo demo. Para o modo família, veja [Confi
 Uma vez, para o projeto de verdade:
 
 1. **Supabase:** crie um projeto e aplique as migrações: `npx supabase login`, `npx supabase link --project-ref <ref>` e `npx supabase db push`.
-2. **Google Cloud:** em *APIs e serviços › Credenciais*, crie um ID do cliente OAuth do tipo *Aplicativo da Web*, com o URI de redirecionamento `https://<ref>.supabase.co/auth/v1/callback`. Enquanto o app do Google estiver *em teste*, só entra quem estiver na lista de usuários de teste: cadastre lá o Gmail de cada pessoa da família.
-3. **Supabase › Authentication:**
-   - *Sign In / Providers:* ligue o **Google** com o ID e a chave secreta do cliente, e desligue o **Email** (ninguém entra com senha).
-   - *URL Configuration:* *Site URL* `http://localhost:3000` e, em *Redirect URLs*, `http://localhost:3000/auth/callback` (e o endereço de produção, quando houver).
+2. **Supabase › Authentication:**
+   - *Sign In / Providers:* desligue **Allow new users to sign up** (só o admin cria contas) e deixe o **Email** ligado (é o login com senha).
+   - *URL Configuration:* *Site URL* com o endereço do app (`http://localhost:3000`, até ele ir para o ar).
    - *Hooks:* adicione o **Before User Created**, do tipo Postgres, com a função `public.antes_de_criar_usuario`.
-4. **`.env.local`:** copie o `.env.example`, ponha `NEXT_PUBLIC_MODO=familia` e preencha as variáveis do Supabase e do seed.
-5. **Seed:** `npm run criar-familia`. Depois, apague a `SUPABASE_SECRET_KEY` do `.env.local`.
-6. `npm run dev` e entre com o Google usando o `ADMIN_EMAIL`. Os outros, você convida pela tela de membros.
+3. **`.env.local`:** copie o `.env.example`, ponha `NEXT_PUBLIC_MODO=familia` e preencha as variáveis do Supabase e do seed.
+4. **Seed:** `npm run criar-familia`. Depois, apague a `SUPABASE_SECRET_KEY` do `.env.local`.
+5. **Seu login:** em *Authentication › Users › Add user › Create new user*, o `ADMIN_EMAIL` e uma senha, com *Auto Confirm User* marcado.
+6. `npm run dev` e entre. Os outros, você convida pela tela de membros e cria o login de cada um do mesmo jeito.
 
 ## Colocando a família no ar (Vercel)
 
@@ -150,8 +150,8 @@ Com a família configurada e testada no `npm run dev`:
 
 1. **Vercel:** *Add New › Project* e importe este repositório (o Next.js é detectado sozinho), com um nome que não dê para adivinhar a partir do endereço da demo.
 2. **Variáveis**, só no ambiente *Production*: `NEXT_PUBLIC_MODO=familia`, `NEXT_PUBLIC_SUPABASE_URL` e `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. Mais nada: a chave secreta e o e-mail do admin ficam no `.env.local`, só para o seed. Sem essas variáveis, os previews de branch sobem em demo.
-3. **Deploy.** Com o endereço de produção em mãos, volte em *Supabase › Authentication › URL Configuration*: o *Site URL* passa a ser esse endereço, e `https://<endereço>/auth/callback` entra nas *Redirect URLs*.
-4. **No celular de cada um:** abrir o endereço, entrar com o Google e [instalar](#no-celular-como-app).
+3. **Deploy.** Com o endereço de produção em mãos, volte em *Supabase › Authentication › URL Configuration*: o *Site URL* passa a ser esse endereço.
+4. **No celular de cada um:** abrir o endereço, entrar com o e-mail e a senha da pessoa e [instalar](#no-celular-como-app). O celular pode guardar a senha, e a sessão fica.
 
 O endereço da família não vai para o README nem para o portfólio: sem convite ninguém entra, mas também não precisa saber onde fica.
 
@@ -200,7 +200,7 @@ docs/prints/      os prints do README, tirados da demo
 
 - `.env.local` nunca vai para o Git; o `.env.example` lista as variáveis sem valor.
 - A chave secreta do Supabase nunca usa o prefixo `NEXT_PUBLIC_`, que vai para o navegador, e só serve ao seed.
-- Cadastro fechado: sem convite, o Supabase Auth nem cria a conta; e quem tem conta sem família não vê nada (RLS).
+- Cadastro fechado: o cadastro do Supabase Auth fica desligado (só o admin cria logins); mesmo ligado, o hook barra quem não tem convite; e quem tem conta sem família não vê nada (RLS).
 - O CI barra dependência de produção com vulnerabilidade alta ou crítica (`npm audit`).
 - O RLS tem teste automatizado: a família A não lê, não cria e não altera nada da família B.
 - **Headers em toda resposta** (`src/lib/seguranca.ts`, aplicados no `next.config.ts`): uma CSP em que o navegador só conversa com o próprio app — e, na família, com o Supabase do projeto, API e tempo real —, sem script de fora; `frame-ancestors 'none'`, para ninguém pôr o app dentro de um iframe; e `Referrer-Policy: same-origin`, para o endereço não vazar para outros sites.
