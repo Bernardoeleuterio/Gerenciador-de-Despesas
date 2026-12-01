@@ -5,14 +5,15 @@ App para a família lançar gastos em segundos — digitando `50 ifood` — e ve
 **Demonstração:** <https://gerenciador-de-despesas-demo.vercel.app> — uma família de exemplo, com dados fictícios que ficam só no seu navegador.
 
 <p align="center">
-  <img src="docs/prints/mes.png" width="260" alt="O mês na demo: gasto total, saldo com o previsto e as contas a pagar">
-  <img src="docs/prints/lista-escuro.png" width="260" alt="A lista do mês dia a dia, no tema escuro">
-  <img src="docs/prints/pagar.png" width="260" alt="Uma conta fixa a pagar, numa folha que sobe de baixo, com o valor para conferir">
+  <img src="docs/prints/mes.png" width="200" alt="O mês na demo: gasto total, saldo com o previsto e as contas a pagar">
+  <img src="docs/prints/lista-escuro.png" width="200" alt="A lista do mês dia a dia, no tema escuro, com as parcelas marcadas como 3/10">
+  <img src="docs/prints/cartoes.png" width="200" alt="A fatura do cartão no mês, com o total, o vencimento e as compras do período">
+  <img src="docs/prints/pagar.png" width="200" alt="Uma conta fixa a pagar, numa folha que sobe de baixo, com o valor para conferir">
 </p>
 
 <p align="center"><sub>Prints da demo, com dados fictícios.</sub></p>
 
-> 🚧 **Em desenvolvimento.** O MVP está pronto e no ar nas duas versões: o lançamento rápido, o mês na tela em tempo real, o login por convite, a demo pública com uma família de exemplo e o app instalável no celular. Agora vem o controle do mês: já existem as receitas, o saldo e as contas fixas; a seguir, o cartão de crédito e as parcelas.
+> 🚧 **Em desenvolvimento.** O MVP está pronto e no ar nas duas versões: o lançamento rápido, o mês na tela em tempo real, o login por convite, a demo pública com uma família de exemplo e o app instalável no celular. Agora vem o controle do mês: já existem as receitas, o saldo, as contas fixas, o cartão de crédito e as parcelas; a seguir, o orçamento por categoria.
 
 ## Duas versões do mesmo código
 
@@ -39,12 +40,12 @@ Para os dois se comportarem igual, a **mesma suíte de testes de contrato** roda
 
 Quem abre a demo encontra a Família Demo com seis meses que parecem de verdade: os dois salários no dia 5 e um freela de vez em quando, aluguel e condomínio no dia 10, mercado todo sábado, padaria várias vezes por semana, delivery no fim de semana e a conta de luz mudando de um mês para o outro. Na maioria dos meses sobra um pouco; num deles, falta. Quem gera é `familiaDeExemplo()` (`src/lib/dados/exemplo.ts`), a partir de uma semente fixa:
 
-- **A mesma semente e o mesmo dia dão os mesmos dados.** Cada mês tem a sua semente, então outubro é sempre o mesmo outubro, em qualquer dia em que a demo abrir.
+- **A mesma semente e o mesmo dia dão os mesmos dados.** Cada mês tem a sua semente, então outubro é sempre o mesmo outubro, em qualquer dia em que a demo abrir — inclusive as parcelas que chegam de compras dos meses de antes.
 - **Os testes conferem que parece de verdade:** salário no dia 5, aluguel uma vez por mês, mercado só aos sábados, delivery só de sexta a domingo, o mês entre R$ 4.500 e R$ 9.000, mês que sobra e mês que falta — e que o parser, lendo cada descrição, chega na mesma categoria.
 - **"Restaurar dados de exemplo"** volta tudo ao começo, com "Desfazer" no aviso.
 - **Os prints deste README saem da demo,** com o relógio parado em 11/12/2026: `npm run prints` refaz os prints sempre com os mesmos dados.
 
-As contas que se repetem são contas fixas: no mês de hoje, as que ainda não venceram aparecem a pagar. O gerador cresce junto com o app: parcelas e orçamentos entram nas etapas deles.
+As contas que se repetem são contas fixas: no mês de hoje, as que ainda não venceram aparecem a pagar. No cartão entram compras parceladas — uma roupa em 3x, as passagens da viagem em 10x, uma geladeira em 12x —, com as parcelas seguindo pelos meses. O gerador cresce junto com o app: os orçamentos entram na etapa deles.
 
 ### A demo pública
 
@@ -62,14 +63,14 @@ Um campo só: o texto vira um lançamento. Quem faz isso é `interpretar()` (`sr
 | `50 ifood` | R$ 50,00 · Delivery e restaurantes · hoje |
 | `32,90 farmácia ontem` | R$ 32,90 · Saúde · ontem |
 | `120 luz pix` | R$ 120,00 · Contas da casa · Pix |
-| `600 geladeira 10x nubank` | R$ 600,00 em 10 parcelas, no cartão Nubank |
-| `tênis em 3x de 99,90` | R$ 299,70 em 3 parcelas |
+| `600 geladeira 10x nubank` | R$ 600,00 · Moradia · 10 parcelas de R$ 60,00, no cartão Nubank |
+| `tênis em 3x de 99,90` | R$ 299,70 · Compras e cuidados · 3 parcelas de R$ 99,90 |
 | `+3500 salário` | Receita de R$ 3.500,00 · Salário |
 | `2 pizzas 80` | Não chuta: pergunta se o valor é 2 ou 80 |
 
 Ponto é milhar e vírgula é centavo, como no Brasil. "Dia 12", "12/11" e "sexta" são os mais recentes que não passam de hoje. A categoria vem primeiro das regras que a família ensinou e, depois, de palavras-chave — só entre as do tipo do lançamento: `+1500 aluguel` é renda extra, e `1500 aluguel` é moradia. Os casos do dia a dia ficam em `casos.test.ts`, um por linha.
 
-Na tela, o campo fica fixo embaixo e já abre com o foco. Enquanto se digita, a prévia aparece em chips — valor, tipo, categoria, dia, conta e quem pagou (ou recebeu) — e cada um troca com um toque. O chip de tipo é o caminho da receita para quem não sabe do `+`: um toque troca gasto por receita, e a categoria vem junto. Enter salva, o gasto entra na lista na hora e um "Desfazer" fica 5 segundos à vista. Quem corrige a categoria vê a pergunta "sempre que aparecer *seu zé*?": com o sim, nasce uma regra da família. Sem valor, o Enter abre o campo de valor em vez de chutar.
+Na tela, o campo fica fixo embaixo e já abre com o foco. Enquanto se digita, a prévia aparece em chips — valor, tipo, categoria, dia, conta, quem pagou (ou recebeu) e, na compra parcelada, as parcelas — e cada um troca com um toque. O chip de tipo é o caminho da receita para quem não sabe do `+`: um toque troca gasto por receita, e a categoria vem junto. Enter salva, o gasto entra na lista na hora e um "Desfazer" fica 5 segundos à vista. Quem corrige a categoria vê a pergunta "sempre que aparecer *seu zé*?": com o sim, nasce uma regra da família. Sem valor, o Enter abre o campo de valor em vez de chutar.
 
 ## O mês na tela
 
@@ -91,6 +92,15 @@ O que se repete todo mês — aluguel, luz, internet, uma assinatura, o salário
 - **Marcar como paga, com o valor que veio.** Tocar na conta abre a folha de pagar, com o valor esperado para conferir, porque a conta de luz nunca vem igual. Paga, ela sai do previsto e entra no gasto do mês, e o aviso tem "Desfazer".
 - **Mudar a conta fixa muda a do mês, se ainda não foi paga; excluir tira a do mês e deixa o que já foi pago.** No banco, quem faz isso são gatilhos; na demo, o código, conferido pela mesma suíte de contrato.
 - **Dia 31 num mês mais curto vence no último dia,** e o mês é o de São Paulo: vira à meia-noite de lá, não à das 21h, quando vira em UTC.
+
+## Cartão de crédito e parcelas
+
+`600 geladeira 10x` vira dez lançamentos, um por mês, ligados pelo mesmo `parcelamento_id`: R$ 60,00 neste mês, R$ 60,00 no que vem, e assim por diante. Cada parcela conta no gasto do mês dela, e a lista marca qual é: `geladeira 3/10`. Receita não entra parcelada: a prévia oferece salvar de uma vez.
+
+- **Os centavos fecham.** R$ 100,00 em 3x vira R$ 33,34 + R$ 33,33 + R$ 33,33: a sobra vai na primeira parcela, e um teste sorteia compras e confere que as parcelas somam o total. A parcela de uma compra feita no dia 31 cai no último dia dos meses mais curtos.
+- **Editar a parcela ou a compra.** Tocar numa parcela abre a folha dela, com "Mudar também nas outras 9 parcelas" já marcado: a descrição, a categoria, a conta e quem pagou mudam em todas; o valor e o dia, só nesta. Dá para excluir só a parcela ou a compra inteira, e nos dois casos o aviso tem "Desfazer".
+- **A fatura é uma visão à parte.** Na tela *Cartões*, cada cartão tem o dia em que a fatura fecha e o dia em que vence, e a fatura de dezembro é a que vence em dezembro: a soma das compras do período dela, menos os estornos (`faturaDoMes()`, em `src/lib/cartao.ts`). A compra feita no dia do fechamento já entra na fatura seguinte, como nos bancos. O gasto do mês não muda por causa disso: lá, a compra conta no dia em que foi feita.
+- **No banco,** as parcelas entram num `insert` só — ou todas, ou nenhuma —, e um índice único em `(parcelamento_id, parcela_num)` impede a mesma parcela duas vezes.
 
 ## No celular, como app
 
@@ -189,11 +199,11 @@ Os testes em `tests/banco/` sobem um Postgres em memória ([PGlite](https://pgli
 ## Estrutura
 
 ```text
-src/app/          telas (App Router): início, entrar, membros e contas fixas; o manifest e os ícones
+src/app/          telas (App Router): início, entrar, membros, contas fixas e cartões; o manifest e os ícones
 src/app/_inicio/  a tela do dia a dia: o mês em números, a lista dia a dia, a edição e o campo de lançamento
 src/componentes/  pedaços de tela usados em mais de um lugar
 src/proxy.ts      renova a sessão e manda para o login (modo família)
-src/lib/          regras e configuração, sem tela (modo.ts, resumo.ts, seguranca.ts)
+src/lib/          regras e configuração, sem tela (modo.ts, resumo.ts, cartao.ts, seguranca.ts)
 src/lib/dados/    a interface Repositorio, as duas implementações e a família de exemplo da demo
 src/lib/lancamento-rapido/  o parser do campo de lançamento ("50 ifood")
 src/lib/supabase/ os clientes do Supabase: navegador (cookies) e servidor

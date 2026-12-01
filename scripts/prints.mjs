@@ -80,6 +80,13 @@ try {
   await escuro.pagina.screenshot({ path: `${PASTA}lista-escuro.png` });
   await escuro.contexto.close();
 
+  // A fatura do cartão no mês, com as compras do período
+  const cartoes = await abrir("light");
+  await cartoes.pagina.getByRole("link", { name: "Cartões" }).click();
+  await cartoes.pagina.getByRole("heading", { level: 2, name: "Faturas de dezembro de 2026" }).waitFor();
+  await cartoes.pagina.screenshot({ path: `${PASTA}cartoes.png` });
+  await cartoes.contexto.close();
+
   await navegador.close();
   console.log(`Prints em ${PASTA}`);
 } finally {
