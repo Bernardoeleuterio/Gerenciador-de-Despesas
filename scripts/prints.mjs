@@ -17,7 +17,8 @@ const VISITANTE = {
   cookies: [],
   origins: [{ origin: ENDERECO, localStorage: [{ name: "gerenciador-de-despesas:visitante", value: "sim" }] }],
 };
-const HOJE = new Date("2026-11-28T12:00:00-03:00");
+// Um dia com contas fixas ainda a pagar, depois do salário
+const HOJE = new Date("2026-12-11T12:00:00-03:00");
 const PASTA = fileURLToPath(new URL("../docs/prints/", import.meta.url));
 const NEXT = fileURLToPath(new URL("../node_modules/next/dist/bin/next", import.meta.url));
 
@@ -56,19 +57,19 @@ try {
     const pagina = await contexto.newPage();
     await pagina.clock.setFixedTime(HOJE);
     await pagina.goto(ENDERECO);
-    await pagina.getByRole("heading", { level: 1, name: "Novembro de 2026" }).waitFor();
+    await pagina.getByRole("heading", { level: 1, name: "Dezembro de 2026" }).waitFor();
     // Sem o cursor piscando no campo: o print sai igual toda vez
     await pagina.getByLabel("Novo gasto").blur();
     return { contexto, pagina };
   }
 
-  // O mês em números
+  // O mês em números, com o saldo e as contas a pagar
   const claro = await abrir("light");
   await claro.pagina.screenshot({ path: `${PASTA}mes.png` });
-  // A edição de um gasto de hoje
-  await claro.pagina.getByRole("region", { name: "Gastos e receitas do mês" }).getByRole("button").first().click();
-  await claro.pagina.getByRole("dialog", { name: "Editar gasto" }).waitFor();
-  await claro.pagina.screenshot({ path: `${PASTA}editar.png` });
+  // Pagar a conta fixa que vence primeiro
+  await claro.pagina.getByRole("list", { name: "A pagar" }).getByRole("button").first().click();
+  await claro.pagina.getByRole("dialog", { name: "Conta a pagar" }).waitFor();
+  await claro.pagina.screenshot({ path: `${PASTA}pagar.png` });
   await claro.contexto.close();
 
   // A lista dia a dia, no tema escuro

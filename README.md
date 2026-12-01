@@ -5,14 +5,14 @@ App para a família lançar gastos em segundos — digitando `50 ifood` — e ve
 **Demonstração:** <https://gerenciador-de-despesas-demo.vercel.app> — uma família de exemplo, com dados fictícios que ficam só no seu navegador.
 
 <p align="center">
-  <img src="docs/prints/mes.png" width="260" alt="O mês na demo: gasto total, saldo do mês e gasto por categoria">
+  <img src="docs/prints/mes.png" width="260" alt="O mês na demo: gasto total, saldo com o previsto e as contas a pagar">
   <img src="docs/prints/lista-escuro.png" width="260" alt="A lista do mês dia a dia, no tema escuro">
-  <img src="docs/prints/editar.png" width="260" alt="A edição de um gasto, numa folha que sobe de baixo">
+  <img src="docs/prints/pagar.png" width="260" alt="Uma conta fixa a pagar, numa folha que sobe de baixo, com o valor para conferir">
 </p>
 
 <p align="center"><sub>Prints da demo, com dados fictícios.</sub></p>
 
-> 🚧 **Em desenvolvimento.** O MVP está pronto e no ar nas duas versões: o lançamento rápido, o mês na tela em tempo real, o login por convite, a demo pública com uma família de exemplo e o app instalável no celular. Agora vem o controle do mês: já existem as receitas e o saldo; a seguir, as contas fixas.
+> 🚧 **Em desenvolvimento.** O MVP está pronto e no ar nas duas versões: o lançamento rápido, o mês na tela em tempo real, o login por convite, a demo pública com uma família de exemplo e o app instalável no celular. Agora vem o controle do mês: já existem as receitas, o saldo e as contas fixas; a seguir, o cartão de crédito e as parcelas.
 
 ## Duas versões do mesmo código
 
@@ -42,9 +42,9 @@ Quem abre a demo encontra a Família Demo com seis meses que parecem de verdade:
 - **A mesma semente e o mesmo dia dão os mesmos dados.** Cada mês tem a sua semente, então outubro é sempre o mesmo outubro, em qualquer dia em que a demo abrir.
 - **Os testes conferem que parece de verdade:** salário no dia 5, aluguel uma vez por mês, mercado só aos sábados, delivery só de sexta a domingo, o mês entre R$ 4.500 e R$ 9.000, mês que sobra e mês que falta — e que o parser, lendo cada descrição, chega na mesma categoria.
 - **"Restaurar dados de exemplo"** volta tudo ao começo, com "Desfazer" no aviso.
-- **Os prints deste README saem da demo,** com o relógio parado em 28/11/2026: `npm run prints` refaz os prints sempre com os mesmos dados.
+- **Os prints deste README saem da demo,** com o relógio parado em 11/12/2026: `npm run prints` refaz os prints sempre com os mesmos dados.
 
-O gerador cresce junto com o app: contas fixas, parcelas e orçamentos entram nas etapas deles.
+As contas que se repetem são contas fixas: no mês de hoje, as que ainda não venceram aparecem a pagar. O gerador cresce junto com o app: parcelas e orçamentos entram nas etapas deles.
 
 ### A demo pública
 
@@ -75,12 +75,22 @@ Na tela, o campo fica fixo embaixo e já abre com o foco. Enquanto se digita, a 
 
 A tela inicial mostra o mês: o gasto total em destaque, o saldo, os gastos por categoria e por pessoa, e a lista dia a dia ("Hoje", "Ontem", "Sábado, 21 de novembro"), cada dia com o seu gasto. A receita aparece na lista com `+` e em verde. As setas passam de mês em mês; o mês de hoje é o último, porque gasto não tem data no futuro.
 
-- **O saldo é uma conta de recibo:** entrou, gastou e o que sobrou (ou faltou). É o realizado; o previsto — uma conta fixa ainda não paga, um salário que ainda não caiu — vem embaixo, à parte, com o quanto deve sobrar no fim do mês. Mês sem nenhuma receita não mostra saldo (seria só o gasto com o sinal trocado): no lugar, a tela ensina a lançar o que entrou.
+- **O saldo é uma conta de recibo:** entrou, gastou e o que sobrou (ou faltou). É o realizado; o previsto — uma conta fixa ainda não paga, um salário que ainda não caiu — vem embaixo, à parte, com o saldo contando ele. Não é a previsão do mês: o dia a dia não entra. Mês sem nenhuma receita não mostra saldo (seria só o gasto com o sinal trocado): no lugar, a tela ensina a lançar o que entrou.
 
 - **Nenhum total guardado.** Tudo sai do `resumir()` (`src/lib/resumo.ts`), na hora, a partir dos lançamentos do mês. Os testes sorteiam meses inteiros e conferem que dias, categorias e pessoas fecham com o total, centavo por centavo.
 - **Editar e excluir** sem confirmação: tocar num gasto abre uma folha com tudo o que dá para mudar, e o aviso depois de salvar ou excluir tem "Desfazer".
 - **Tempo real.** O que uma pessoa lança, a outra vê sem recarregar. Na família, pelo Supabase Realtime: inclusão e alteração chegam filtradas pela família, e o Realtime confere o RLS de quem ouve. Exclusão chega só com o id (é uma limitação do Realtime), então o aviso nunca traz dado: quem recebe busca o mês de novo, e o RLS decide o que volta. Na demo, o mesmo vale entre abas do navegador, pelo evento `storage`.
 - **O aceite:** no CI, um mês com mais lançamentos do que cabem numa resposta da API (1.000), com centavos quebrados, valores enormes, receitas e previstos, e o total e o saldo do `resumir()` — o realizado e o previsto — são conferidos contra um `select sum(...)` direto no Postgres.
+
+## Contas fixas
+
+O que se repete todo mês — aluguel, luz, internet, uma assinatura, o salário — é uma conta fixa, cadastrada na tela *Contas fixas*. Todo mês, cada uma vira um lançamento **previsto** no dia do vencimento, e a tela do mês mostra o que falta pagar e receber logo abaixo do saldo, da conta que vence primeiro para a última.
+
+- **Aparecem sozinhas.** A primeira abertura do app no mês cria os previstos, com a função `gerar_previstos_do_mes()` do banco. Cada conta fixa guarda o último mês em que já gerou, então abrir de novo não repete nada, duas pessoas abrindo juntas não geram em dobro (um teste no Supabase local chama as duas ao mesmo tempo), e um previsto apagado não volta no mesmo mês.
+- **O lembrete fica dentro do app:** o que venceu, vence hoje ou vence amanhã ganha um selo. Notificação no celular, com o app fechado, fica para depois.
+- **Marcar como paga, com o valor que veio.** Tocar na conta abre a folha de pagar, com o valor esperado para conferir, porque a conta de luz nunca vem igual. Paga, ela sai do previsto e entra no gasto do mês, e o aviso tem "Desfazer".
+- **Mudar a conta fixa muda a do mês, se ainda não foi paga; excluir tira a do mês e deixa o que já foi pago.** No banco, quem faz isso são gatilhos; na demo, o código, conferido pela mesma suíte de contrato.
+- **Dia 31 num mês mais curto vence no último dia,** e o mês é o de São Paulo: vira à meia-noite de lá, não à das 21h, quando vira em UTC.
 
 ## No celular, como app
 
@@ -170,15 +180,16 @@ Um segundo projeto na Vercel, apontando para o mesmo repositório:
 O schema vive em `supabase/migrations/` e só muda por migração. Tudo pertence a uma família, e o RLS só libera o que é da família de quem está logado. O que o RLS não cobre fica no próprio schema:
 
 - **Chaves estrangeiras compostas** impedem apontar para dado de outra família — uma FK simples passaria, porque FK ignora o RLS. A da categoria leva o tipo junto: receita só vai para categoria de receita, e uma categoria com lançamentos não troca de tipo por baixo deles.
+- **A função que gera os previstos roda com os privilégios de quem chama** (`security invoker`): o RLS vale lá dentro também, e ela só alcança as contas fixas da família de quem abriu o app.
 - **Privilégios de coluna** impedem mover um lançamento para outra família ou trocar o autor num `UPDATE`.
 - **Sem login, nada:** o papel `anon` não tem nem permissão de tabela.
 
-Os testes em `tests/banco/` sobem um Postgres em memória ([PGlite](https://pglite.dev)), aplicam as migrações e provam o isolamento com duas famílias e as regras dos convites. Rodam no `npm test`, sem Docker. No CI, as mesmas migrações também sobem num Supabase local (banco, Auth, API e Realtime), seguidas do advisor de segurança, dos testes de contrato do `RepositorioSupabase`, do login por convite de ponta a ponta, do tempo real entre duas pessoas de famílias diferentes e do aceite do total do mês (`tests/supabase/`).
+Os testes em `tests/banco/` sobem um Postgres em memória ([PGlite](https://pglite.dev)), aplicam as migrações e provam o isolamento com duas famílias e as regras dos convites. Rodam no `npm test`, sem Docker. No CI, as mesmas migrações também sobem num Supabase local (banco, Auth, API e Realtime), seguidas do advisor de segurança, dos testes de contrato do `RepositorioSupabase`, do login por convite de ponta a ponta, do tempo real entre duas pessoas de famílias diferentes, do aceite do total do mês e das contas fixas geradas por duas pessoas ao mesmo tempo (`tests/supabase/`).
 
 ## Estrutura
 
 ```text
-src/app/          telas (App Router): início, entrar, membros e a volta do login; o manifest e os ícones
+src/app/          telas (App Router): início, entrar, membros e contas fixas; o manifest e os ícones
 src/app/_inicio/  a tela do dia a dia: o mês em números, a lista dia a dia, a edição e o campo de lançamento
 src/componentes/  pedaços de tela usados em mais de um lugar
 src/proxy.ts      renova a sessão e manda para o login (modo família)
@@ -190,7 +201,7 @@ scripts/          o seed da família (npm run criar-familia), os prints do READM
 supabase/         configuração e migrações do banco (Supabase CLI)
 tests/banco/      testes do schema, do RLS e dos convites num Postgres em memória
 tests/contrato/   a suíte que demo e Supabase precisam passar igual
-tests/supabase/   login por convite, tempo real e o total contra o banco, no Supabase local do CI
+tests/supabase/   login por convite, tempo real, o total contra o banco e as contas fixas, no Supabase local do CI
 tests/build/      a trava do build, contra builds de mentira
 e2e/              testes de tela no navegador (Playwright): a demo e, em e2e/familia, o modo família antes do login
 public/icones/    os ícones do Android, gerados por npm run icones
