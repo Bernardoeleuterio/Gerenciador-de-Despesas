@@ -139,6 +139,26 @@ export function montarPrevia(
 }
 
 /**
+ * A categoria que a descrição indica no tipo — ou a de quando nada casa. É o
+ * que a tela põe quando a pessoa troca gasto por receita (ou o contrário).
+ */
+export function categoriaDaDescricao(
+  descricao: string,
+  tipo: TipoLancamento,
+  hoje: string,
+  catalogo: Catalogo,
+): string | null {
+  const pelaDescricao = interpretar(descricao, hoje, catalogo, tipo).categoriaId;
+  const doTipo = catalogo.categorias.filter((categoria) => categoria.tipo === tipo);
+  return (
+    pelaDescricao ??
+    doTipo.find((categoria) => categoria.nome === CATEGORIA_QUANDO_NADA_CASA[tipo])?.id ??
+    doTipo[0]?.id ??
+    null
+  );
+}
+
+/**
  * O termo da regra que a tela oferece quando a pessoa troca a categoria:
  * a descrição, normalizada. Nulo quando não há o que ensinar.
  */

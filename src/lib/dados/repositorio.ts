@@ -44,13 +44,14 @@ export interface Lancamento {
   tipo: TipoLancamento;
   /** Centavos inteiros, sempre positivos: quem diz se entrou ou saiu é o `tipo`. */
   valorCentavos: number;
-  /** O dia do gasto, `AAAA-MM-DD`, sem fuso. */
+  /** O dia do gasto, `AAAA-MM-DD`, sem fuso. No previsto, o dia do vencimento. */
   data: string;
   descricao: string;
   categoriaId: string;
   contaId: string | null;
   /** O membro que pagou; nulo se ninguém foi indicado. */
   pagoPor: string | null;
+  /** "previsto": uma conta fixa que ainda não foi paga (fica fora do gasto e do saldo). */
   status: StatusLancamento;
 }
 
@@ -68,6 +69,36 @@ export interface NovoLancamento {
 }
 
 export type AlteracaoLancamento = Partial<NovoLancamento>;
+
+/**
+ * Uma conta fixa: o que se repete todo mês (aluguel, luz, uma assinatura, o
+ * salário). Todo mês, ela vira um lançamento previsto no dia do vencimento.
+ */
+export interface Recorrencia {
+  id: string;
+  tipo: TipoLancamento;
+  descricao: string;
+  /** O valor esperado; o que se paga de verdade pode ser outro. */
+  valorCentavos: number;
+  /** O dia do vencimento, de 1 a 31; num mês mais curto, vale o último dia. */
+  dia: number;
+  categoriaId: string;
+  contaId: string | null;
+  /** Quem costuma pagar (ou receber); nulo é "ninguém em especial". */
+  pagoPor: string | null;
+}
+
+export interface NovaRecorrencia {
+  tipo: TipoLancamento;
+  descricao: string;
+  valorCentavos: number;
+  dia: number;
+  categoriaId: string;
+  contaId?: string | null;
+  pagoPor?: string | null;
+}
+
+export type AlteracaoRecorrencia = Partial<NovaRecorrencia>;
 
 /** Uma regra que a família ensinou: quando o texto tem o termo, a categoria é esta. */
 export interface Regra {
@@ -121,6 +152,20 @@ export interface Repositorio {
   regras(): Promise<Regra[]>;
   /** Ensina a regra do termo — ou troca a categoria, se ela já existe. */
   salvarRegra(termo: string, categoriaId: string): Promise<Regra>;
+  /** As contas fixas da família, pelo dia do vencimento. */
+  recorrencias(): Promise<Recorrencia[]>;
+  /** O previsto do mês não nasce aqui: nasce no próximo `gerarPrevistos()`. */
+  criarRecorrencia(nova: NovaRecorrencia): Promise<Recorrencia>;
+  /** O previsto dela que ainda não foi pago, deste mês em diante, muda junto. */
+  alterarRecorrencia(id: string, mudancas: AlteracaoRecorrencia): Promise<Recorrencia>;
+  /** Os previstos dela saem junto; o que já foi pago fica. */
+  excluirRecorrencia(id: string): Promise<void>;
+  /**
+   * Cria o previsto deste mês (pelo relógio de São Paulo) de cada conta fixa
+   * que ainda não tem — a tela chama ao abrir. Chamar de novo não cria nada,
+   * e previsto apagado não volta no mesmo mês. Devolve quantos criou.
+   */
+  gerarPrevistos(): Promise<number>;
   /**
    * Avisa quando os lançamentos da família podem ter mudado em outro lugar (o
    * celular de outra pessoa, outra aba). O aviso não traz o que mudou: quem
@@ -145,4 +190,11 @@ export class ErroRepositorio extends Error {
 /** Ordena por um texto, em português (acento e caixa não atrapalham a ordem). */
 export function ordenarPor<T>(itens: T[], texto: (item: T) => string): T[] {
   return [...itens].sort((a, b) => texto(a).localeCompare(texto(b), "pt-BR"));
+}
+
+/** As contas fixas pelo dia do vencimento; no mesmo dia, pela descrição (e pelo id, para não variar). */
+export function ordenarRecorrencias(itens: Recorrencia[]): Recorrencia[] {
+  return [...itens].sort(
+    (a, b) => a.dia - b.dia || a.descricao.localeCompare(b.descricao, "pt-BR") || a.id.localeCompare(b.id),
+  );
 }

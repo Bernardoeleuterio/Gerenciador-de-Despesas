@@ -126,11 +126,11 @@ test("o previsto aparece à parte, embaixo do realizado", async ({ page }) => {
   );
   await page.reload();
 
-  // O realizado não muda; o previsto vem depois, com o saldo do fim do mês
+  // O realizado não muda; o previsto vem depois, com o saldo contando ele
   await expect(gastoNoMes(page)).toHaveText("R$ 50,00");
   await expect(saldo(page)).toHaveText(
     "Saldo do mês Entrou R$ 1.000,00 Gastou R$ 50,00 Sobrou R$ 950,00 " +
-      "Ainda a receber R$ 420,00 Ainda a pagar R$ 218,00 Deve sobrar no fim do mês R$ 1.152,00",
+      "Ainda a receber R$ 420,00 Ainda a pagar R$ 218,00 Com o previsto, sobra R$ 1.152,00",
     { useInnerText: true },
   );
 });

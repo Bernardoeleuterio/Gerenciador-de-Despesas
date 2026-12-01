@@ -69,6 +69,7 @@ describe("edição", () => {
     data: original.data,
     contaId: original.contaId,
     pagoPor: original.pagoPor,
+    status: original.status,
   };
 
   it("vai para o banco só o que mudou", () => {
@@ -81,6 +82,26 @@ describe("edição", () => {
 
   it("desfazer volta só os campos que mudaram, com o valor de antes", () => {
     expect(comoEra(original, { valorCentavos: 4_590, contaId: null })).toEqual({ valorCentavos: 5_000, contaId: "pix" });
+  });
+
+  it("marcar a conta fixa como paga: desfazer volta o previsto como era", () => {
+    const previsto = lancamento({ status: "previsto", data: "2026-11-25", valorCentavos: 20_000, pagoPor: null });
+    const { id, ...comoEstava } = previsto;
+    expect(id).toBeTruthy();
+    const mudancas = oQueMudou(previsto, {
+      ...comoEstava,
+      valorCentavos: 18_734,
+      data: "2026-11-20",
+      pagoPor: "ana",
+      status: "pago",
+    });
+    expect(mudancas).toEqual({ valorCentavos: 18_734, data: "2026-11-20", pagoPor: "ana", status: "pago" });
+    expect(comoEra(previsto, mudancas)).toEqual({
+      valorCentavos: 20_000,
+      data: "2026-11-25",
+      pagoPor: null,
+      status: "previsto",
+    });
   });
 
   it("virar receita leva a categoria junto; desfazer volta as duas", () => {

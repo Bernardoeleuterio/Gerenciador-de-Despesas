@@ -26,11 +26,15 @@ describe("família de exemplo", () => {
     expect(familiaDeExemplo(HOJE, 7).lancamentos).not.toEqual(exemplo.lancamentos);
   });
 
-  it("família, pessoas, categorias e contas têm os mesmos ids em qualquer dia", () => {
+  it("família, pessoas, categorias, contas e contas fixas têm os mesmos ids em qualquer dia", () => {
     const outroDia = familiaDeExemplo("2027-03-02");
     for (const parte of ["familia", "euId", "membros", "categorias", "contas", "convites"] as const) {
       expect(outroDia[parte]).toEqual(exemplo[parte]);
     }
+    // Só muda até que mês a conta fixa já gerou: o de hoje
+    const semGeracao = (estado: EstadoDemo) => estado.recorrencias.map((r) => ({ ...r, geradaAte: undefined }));
+    expect(semGeracao(outroDia)).toEqual(semGeracao(exemplo));
+    expect(outroDia.recorrencias.every((r) => r.geradaAte === "2027-03-01")).toBe(true);
   });
 
   it("um mês sai igual em qualquer dia em que a demo abrir", () => {
@@ -52,13 +56,14 @@ describe("família de exemplo", () => {
   it("tudo passaria pela validação e aponta para o que existe na família", () => {
     const contas = new Set(exemplo.contas.map((conta) => conta.id));
     const membros = new Set(exemplo.membros.map((membro) => membro.id));
-    for (const { id, sequencia, ...lancamento } of exemplo.lancamentos) {
+    for (const { id, sequencia, recorrenciaId, ...lancamento } of exemplo.lancamentos) {
       expect(() => validarNovoLancamento(lancamento)).not.toThrow();
       expect(categoria.has(lancamento.categoriaId)).toBe(true);
       // Receita em categoria de receita, gasto em categoria de despesa (a FK do banco)
       expect(tipoDaCategoria.get(lancamento.categoriaId)).toBe(lancamento.tipo);
       expect(lancamento.contaId === null || contas.has(lancamento.contaId)).toBe(true);
       expect(lancamento.pagoPor === null || membros.has(lancamento.pagoPor)).toBe(true);
+      expect(recorrenciaId === null || exemplo.recorrencias.some((r) => r.id === recorrenciaId)).toBe(true);
       expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
       expect(sequencia).toBeGreaterThan(0);
     }
@@ -133,6 +138,53 @@ describe("família de exemplo: parece de verdade", () => {
   it("as duas pessoas pagam coisas, e às vezes ninguém em especial", () => {
     const pagaram = new Set(exemplo.lancamentos.map((l) => l.pagoPor));
     expect(pagaram).toEqual(new Set([...exemplo.membros.map((membro) => membro.id), null]));
+  });
+});
+
+describe("família de exemplo: as contas fixas", () => {
+  const DIA_8 = "2026-12-08";
+  const dezembro = familiaDeExemplo(DIA_8);
+  const deDezembro = doMes(dezembro, "2026-12");
+
+  it("no mês de hoje, a conta fixa que ainda não venceu está prevista, com o valor esperado", () => {
+    const previstos = deDezembro.filter((l) => l.status === "previsto");
+    expect(previstos.map((l) => l.descricao)).toEqual([
+      "aluguel",
+      "condomínio",
+      "internet",
+      "spotify",
+      "luz",
+      "celular",
+      "água",
+    ]);
+    expect(previstos.every((l) => l.data > DIA_8 && l.recorrenciaId !== null)).toBe(true);
+    // A luz prevista é a esperada; a paga em novembro foi a de verdade
+    const conta = (estado: EstadoDemo, descricao: string) => estado.recorrencias.find((r) => r.descricao === descricao)!;
+    expect(previstos.find((l) => l.descricao === "luz")!.valorCentavos).toBe(conta(dezembro, "luz").valorCentavos);
+    // E só conta fixa passa de hoje
+    expect(deDezembro.filter((l) => l.data > DIA_8).every((l) => l.status === "previsto")).toBe(true);
+  });
+
+  it("a que já venceu está paga, ligada à conta fixa; nos meses de antes, todas", () => {
+    const pagas = deDezembro.filter((l) => l.status === "pago" && l.recorrenciaId !== null);
+    expect(pagas.map((l) => l.descricao).sort()).toEqual(["academia", "curso de inglês", "netflix", "salário", "salário"]);
+    const deNovembro = doMes(dezembro, "2026-11").filter((l) => l.recorrenciaId !== null);
+    expect(deNovembro).toHaveLength(dezembro.recorrencias.length);
+    expect(deNovembro.every((l) => l.status === "pago")).toBe(true);
+  });
+
+  it("as contas fixas já geraram o mês de hoje; no mês seguinte, a demo gera as previstas de novo", async () => {
+    let hoje = DIA_8;
+    const repo = new RepositorioDemo(null, { inicio: "exemplo", hoje: () => hoje });
+    expect(await repo.gerarPrevistos()).toBe(0);
+    expect(await repo.recorrencias()).toHaveLength(12);
+
+    hoje = "2027-01-03";
+    expect(await repo.gerarPrevistos()).toBe(12);
+    const janeiro = await repo.lancamentosDoMes("2027-01");
+    expect(janeiro.every((l) => l.status === "previsto")).toBe(true);
+    expect(janeiro.find((l) => l.descricao === "aluguel")).toMatchObject({ data: "2027-01-10", valorCentavos: 180_000 });
+    expect(await repo.gerarPrevistos()).toBe(0);
   });
 });
 

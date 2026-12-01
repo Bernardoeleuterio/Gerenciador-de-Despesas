@@ -6,7 +6,9 @@ import {
 import {
   ErroRepositorio,
   ordenarPor,
+  ordenarRecorrencias,
   type AlteracaoLancamento,
+  type AlteracaoRecorrencia,
   type Categoria,
   type CodigoErro,
   type Conta,
@@ -14,14 +16,18 @@ import {
   type Familia,
   type Lancamento,
   type Membro,
+  type NovaRecorrencia,
   type NovoConvite,
   type NovoLancamento,
+  type Recorrencia,
   type Regra,
   type Repositorio,
 } from "./repositorio";
 import {
   limitesDoMes,
   validarAlteracaoLancamento,
+  validarAlteracaoRecorrencia,
+  validarNovaRecorrencia,
   validarNovoConvite,
   validarNovoLancamento,
   validarRegra,
@@ -71,6 +77,42 @@ function paraRegra(linha: LinhaRegra): Regra {
 const COLUNAS_LANCAMENTO =
   "id, tipo, valor_centavos, data, descricao, categoria_id, conta_id, pago_por, status";
 
+interface LinhaRecorrencia {
+  id: string;
+  tipo: Recorrencia["tipo"];
+  descricao: string;
+  valor_centavos: number;
+  dia: number;
+  categoria_id: string;
+  conta_id: string | null;
+  pago_por: string | null;
+}
+
+const COLUNAS_RECORRENCIA = "id, tipo, descricao, valor_centavos, dia, categoria_id, conta_id, pago_por";
+
+const COLUNA_RECORRENCIA: Record<keyof NovaRecorrencia, keyof LinhaRecorrencia> = {
+  tipo: "tipo",
+  descricao: "descricao",
+  valorCentavos: "valor_centavos",
+  dia: "dia",
+  categoriaId: "categoria_id",
+  contaId: "conta_id",
+  pagoPor: "pago_por",
+};
+
+function paraRecorrencia(linha: LinhaRecorrencia): Recorrencia {
+  return {
+    id: linha.id,
+    tipo: linha.tipo,
+    descricao: linha.descricao,
+    valorCentavos: Number(linha.valor_centavos),
+    dia: linha.dia,
+    categoriaId: linha.categoria_id,
+    contaId: linha.conta_id,
+    pagoPor: linha.pago_por,
+  };
+}
+
 /** O `max_rows` do PostgREST: mais que isso numa consulta, só em páginas. */
 const LINHAS_POR_PAGINA = 1_000;
 
@@ -116,7 +158,7 @@ const DADO_INVALIDO = new Set([
 const SEM_PERMISSAO = new Set(["42501", "PGRST301", "PGRST302", "PGRST303"]);
 
 const MENSAGEM: Record<CodigoErro, string> = {
-  invalido: "O banco recusou os dados: confira o lançamento.",
+  invalido: "O banco recusou os dados: confira o que foi preenchido.",
   nao_encontrado: "Lançamento não encontrado.",
   sem_permissao: "Você não tem permissão para isso.",
   indisponivel: "Não deu para falar com o servidor. Tente de novo.",
@@ -132,8 +174,8 @@ function traduzir(erro: { code?: string; message: string }): ErroRepositorio {
   return new ErroRepositorio(codigo, MENSAGEM[codigo], { cause: erro });
 }
 
-function naoEncontrado(oQue = "Lançamento"): ErroRepositorio {
-  return new ErroRepositorio("nao_encontrado", `${oQue} não encontrado.`);
+function naoEncontrado(mensagem = "Lançamento não encontrado."): ErroRepositorio {
+  return new ErroRepositorio("nao_encontrado", mensagem);
 }
 
 function exigirAdmin(eu: Membro): void {
@@ -331,7 +373,7 @@ export class RepositorioSupabase implements Repositorio {
   async cancelarConvite(id: string): Promise<void> {
     const { familia, eu } = await this.contexto();
     exigirAdmin(eu);
-    if (!FORMA_DE_UUID.test(id)) throw naoEncontrado("Convite");
+    if (!FORMA_DE_UUID.test(id)) throw naoEncontrado("Convite não encontrado.");
     const { data, error } = await this.cliente
       .from("convites")
       .delete()
@@ -339,14 +381,14 @@ export class RepositorioSupabase implements Repositorio {
       .eq("familia_id", familia.id)
       .select("id");
     if (error) throw traduzir(error);
-    if (data.length === 0) throw naoEncontrado("Convite");
+    if (data.length === 0) throw naoEncontrado("Convite não encontrado.");
   }
 
   async removerMembro(id: string): Promise<void> {
     const { familia, eu } = await this.contexto();
     exigirAdmin(eu);
     if (id === eu.id) throw new ErroRepositorio("invalido", "Você não pode remover a si mesmo.");
-    if (!FORMA_DE_UUID.test(id)) throw naoEncontrado("Membro");
+    if (!FORMA_DE_UUID.test(id)) throw naoEncontrado("Membro não encontrado.");
     // Os lançamentos ficam: o banco põe "quem pagou" como nulo (on delete set null)
     const { data, error } = await this.cliente
       .from("membros")
@@ -355,7 +397,7 @@ export class RepositorioSupabase implements Repositorio {
       .eq("familia_id", familia.id)
       .select("id");
     if (error) throw traduzir(error);
-    if (data.length === 0) throw naoEncontrado("Membro");
+    if (data.length === 0) throw naoEncontrado("Membro não encontrado.");
   }
 
   async regras(): Promise<Regra[]> {
@@ -387,6 +429,75 @@ export class RepositorioSupabase implements Repositorio {
       if (criada.error.code !== "23505") throw traduzir(criada.error);
     }
     throw new ErroRepositorio("indisponivel", MENSAGEM.indisponivel);
+  }
+
+  async recorrencias(): Promise<Recorrencia[]> {
+    const linhas = await this.listar<LinhaRecorrencia>("recorrencias", COLUNAS_RECORRENCIA);
+    return ordenarRecorrencias(linhas.map(paraRecorrencia));
+  }
+
+  async criarRecorrencia(nova: NovaRecorrencia): Promise<Recorrencia> {
+    const dados = validarNovaRecorrencia(nova);
+    const { familia } = await this.contexto();
+    const { data, error } = await this.cliente
+      .from("recorrencias")
+      .insert({
+        familia_id: familia.id,
+        tipo: dados.tipo,
+        descricao: dados.descricao,
+        valor_centavos: dados.valorCentavos,
+        dia: dados.dia,
+        categoria_id: dados.categoriaId,
+        conta_id: dados.contaId ?? null,
+        pago_por: dados.pagoPor ?? null,
+      })
+      .select(COLUNAS_RECORRENCIA)
+      .single();
+    if (error) throw traduzir(error);
+    return paraRecorrencia(data as LinhaRecorrencia);
+  }
+
+  async alterarRecorrencia(id: string, mudancas: AlteracaoRecorrencia): Promise<Recorrencia> {
+    const dados = validarAlteracaoRecorrencia(mudancas);
+    if (!FORMA_DE_UUID.test(id)) throw naoEncontrado("Conta fixa não encontrada.");
+
+    const colunas = Object.fromEntries(
+      Object.entries(dados)
+        .filter(([, valor]) => valor !== undefined)
+        .map(([campo, valor]) => [COLUNA_RECORRENCIA[campo as keyof NovaRecorrencia], valor]),
+    );
+    const { familia } = await this.contexto();
+    const tabela = this.cliente.from("recorrencias");
+    // O previsto ainda não pago muda junto: quem faz é um gatilho do banco
+    const consulta =
+      Object.keys(colunas).length === 0
+        ? tabela.select(COLUNAS_RECORRENCIA)
+        : tabela.update(colunas).select(COLUNAS_RECORRENCIA);
+    const { data, error } = await consulta.eq("id", id).eq("familia_id", familia.id).maybeSingle();
+    if (error) throw traduzir(error);
+    if (!data) throw naoEncontrado("Conta fixa não encontrada.");
+    return paraRecorrencia(data as LinhaRecorrencia);
+  }
+
+  async excluirRecorrencia(id: string): Promise<void> {
+    if (!FORMA_DE_UUID.test(id)) throw naoEncontrado("Conta fixa não encontrada.");
+    const { familia } = await this.contexto();
+    // Os previstos saem junto e o que foi pago fica: um gatilho e a FK do banco
+    const { data, error } = await this.cliente
+      .from("recorrencias")
+      .delete()
+      .eq("id", id)
+      .eq("familia_id", familia.id)
+      .select("id");
+    if (error) throw traduzir(error);
+    if (data.length === 0) throw naoEncontrado("Conta fixa não encontrada.");
+  }
+
+  async gerarPrevistos(): Promise<number> {
+    // O mês é o do relógio do banco, em São Paulo; o RLS limita à família de quem chama
+    const { data, error } = await this.cliente.rpc("gerar_previstos_do_mes");
+    if (error) throw traduzir(error);
+    return Number(data);
   }
 
   /**

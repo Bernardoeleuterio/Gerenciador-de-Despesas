@@ -12,7 +12,7 @@ const arquivos = readdirSync(pastaMigracoes)
   .sort();
 const migracoes = arquivos.map((arquivo) => readFileSync(pastaMigracoes + arquivo, "utf8"));
 
-const TABELAS = ["familias", "membros", "convites", "contas", "categorias", "lancamentos"];
+const TABELAS = ["familias", "membros", "convites", "contas", "categorias", "lancamentos", "recorrencias"];
 
 const FAMILIA_A = "f000000a-0000-4000-8000-000000000000";
 const FAMILIA_B = "f000000b-0000-4000-8000-000000000000";
@@ -545,5 +545,261 @@ describe("migração das receitas, numa família que já existia", () => {
     const { rows } = await antigo.query<{ total: number }>("select count(*)::int as total from lancamentos");
     expect(rows[0].total).toBe(2);
     await antigo.close();
+  });
+});
+
+describe("contas fixas", () => {
+  let mes: string; // o primeiro dia do mês de hoje, em São Paulo
+  let mesPassado: string;
+
+  beforeAll(async () => {
+    const { rows } = await db.query<{ mes: string; passado: string }>(
+      `select privado.mes_de_hoje()::text as mes,
+              (privado.mes_de_hoje() - interval '1 month')::date::text as passado`,
+    );
+    ({ mes, passado: mesPassado } = rows[0]);
+  });
+
+  /** Cria a conta fixa como `usuario`; devolve o id. */
+  async function contaFixa(
+    usuario: string,
+    dados: { familia: string; descricao: string; categoria: string; dia: number; tipo?: string; valor?: number },
+  ): Promise<string> {
+    const { rows } = await como(usuario, () =>
+      db.query<{ id: string }>(
+        `insert into recorrencias (familia_id, tipo, descricao, valor_centavos, dia, categoria_id)
+         values ($1, $2, $3, $4, $5, $6) returning id`,
+        [dados.familia, dados.tipo ?? "despesa", dados.descricao, dados.valor ?? 10_000, dados.dia, dados.categoria],
+      ),
+    );
+    return rows[0].id;
+  }
+
+  /** Chama a função da tela, como `usuario`; devolve quantos previstos criou. */
+  async function gerar(usuario: string): Promise<number> {
+    const { rows } = await como(usuario, () =>
+      db.query<{ criados: number }>("select public.gerar_previstos_do_mes() as criados"),
+    );
+    return rows[0].criados;
+  }
+
+  /** Os lançamentos da conta fixa, vistos de fora do RLS. */
+  async function lancamentosDa(recorrencia: string) {
+    const { rows } = await db.query<{
+      id: string;
+      data: string;
+      status: string;
+      valor: number;
+      descricao: string;
+      criado_por: string;
+    }>(
+      `select id, data::text, status, valor_centavos::int as valor, descricao, criado_por
+       from lancamentos where recorrencia_id = $1 order by data, criado_em`,
+      [recorrencia],
+    );
+    return rows;
+  }
+
+  async function apagarTudo() {
+    await db.exec("delete from lancamentos where recorrencia_id is not null; delete from recorrencias;");
+  }
+
+  it("o vencimento cai no dia; num mês mais curto, no último dia dele", async () => {
+    const { rows } = await db.query<Record<string, string>>(`
+      select privado.vencimento('2026-12-01', 10::smallint)::text as dez,
+             privado.vencimento('2026-11-01', 31::smallint)::text as nov,
+             privado.vencimento('2027-02-01', 30::smallint)::text as fev,
+             privado.vencimento('2028-02-01', 31::smallint)::text as bissexto`);
+    expect(rows[0]).toEqual({ dez: "2026-12-10", nov: "2026-11-30", fev: "2027-02-28", bissexto: "2028-02-29" });
+  });
+
+  it("cada família vê e mexe só nas próprias contas fixas", async () => {
+    const aluguel = await contaFixa(ADMIN_A, {
+      familia: FAMILIA_A,
+      descricao: "aluguel",
+      categoria: await categoria(FAMILIA_A, "Moradia"),
+      dia: 10,
+    });
+    await como(ADMIN_B, async () => {
+      expect((await db.query("select id from recorrencias")).rows).toEqual([]);
+      expect((await db.query("update recorrencias set valor_centavos = 1 where id = $1", [aluguel])).affectedRows).toBe(0);
+      expect((await db.query("delete from recorrencias where id = $1", [aluguel])).affectedRows).toBe(0);
+    });
+    await expect(
+      contaFixa(ADMIN_B, { familia: FAMILIA_A, descricao: "invasão", categoria: await categoria(FAMILIA_A, "Moradia"), dia: 1 }),
+    ).rejects.toThrow(/row-level security/);
+    // Membro comum usa como o admin
+    const membro = await como(MEMBRO_A, () => db.query("update recorrencias set valor_centavos = 150000 where id = $1", [aluguel]));
+    expect(membro.affectedRows).toBe(1);
+    await expect(
+      como(ADMIN_A, () => db.query("update recorrencias set familia_id = $1 where id = $2", [FAMILIA_B, aluguel])),
+    ).rejects.toThrow(/permission denied/);
+    await apagarTudo();
+  });
+
+  it("a categoria é da família e do tipo da conta fixa (FK composta)", async () => {
+    await expect(
+      contaFixa(ADMIN_A, { familia: FAMILIA_A, descricao: "luz", categoria: await categoria(FAMILIA_B, "Contas da casa"), dia: 15 }),
+    ).rejects.toThrow(/foreign key/);
+    await expect(
+      contaFixa(ADMIN_A, { familia: FAMILIA_A, descricao: "salário", categoria: await categoria(FAMILIA_A, "Mercado"), dia: 5, tipo: "receita" }),
+    ).rejects.toThrow(/foreign key/);
+    for (const dia of [0, 32]) {
+      await expect(
+        contaFixa(ADMIN_A, { familia: FAMILIA_A, descricao: "luz", categoria: await categoria(FAMILIA_A, "Contas da casa"), dia }),
+      ).rejects.toThrow(/check constraint/);
+    }
+  });
+
+  it("gerar cria o previsto do mês no dia do vencimento, só da própria família, e não repete", async () => {
+    const aluguel = await contaFixa(ADMIN_A, {
+      familia: FAMILIA_A,
+      descricao: "aluguel",
+      categoria: await categoria(FAMILIA_A, "Moradia"),
+      dia: 10,
+      valor: 180_000,
+    });
+    const salario = await contaFixa(MEMBRO_A, {
+      familia: FAMILIA_A,
+      descricao: "salário",
+      categoria: await categoria(FAMILIA_A, "Salário"),
+      dia: 31,
+      tipo: "receita",
+      valor: 420_000,
+    });
+    const daOutra = await contaFixa(ADMIN_B, {
+      familia: FAMILIA_B,
+      descricao: "luz",
+      categoria: await categoria(FAMILIA_B, "Contas da casa"),
+      dia: 15,
+    });
+
+    expect(await gerar(MEMBRO_A)).toBe(2);
+    expect(await lancamentosDa(aluguel)).toEqual([
+      expect.objectContaining({ status: "previsto", valor: 180_000, descricao: "aluguel", criado_por: MEMBRO_A }),
+    ]);
+    const [previsto] = await lancamentosDa(aluguel);
+    expect(previsto.data).toBe(`${mes.slice(0, 7)}-10`);
+    expect((await lancamentosDa(salario))[0]).toMatchObject({ status: "previsto", valor: 420_000 });
+    // A família B nem foi tocada
+    expect(await lancamentosDa(daOutra)).toEqual([]);
+
+    // De novo, por quem quer que seja da família: nada
+    expect(await gerar(ADMIN_A)).toBe(0);
+    expect(await gerar(MEMBRO_A)).toBe(0);
+    expect(await lancamentosDa(aluguel)).toHaveLength(1);
+    await apagarTudo();
+  });
+
+  it("o mês vira: a conta fixa que gerou no mês passado gera o previsto do mês novo", async () => {
+    const internet = await contaFixa(ADMIN_A, {
+      familia: FAMILIA_A,
+      descricao: "internet",
+      categoria: await categoria(FAMILIA_A, "Contas da casa"),
+      dia: 12,
+    });
+    // Como se o previsto do mês passado já tivesse sido criado (e pago)
+    await db.query("update recorrencias set gerada_ate = $1 where id = $2", [mesPassado, internet]);
+
+    expect(await gerar(ADMIN_A)).toBe(1);
+    const [previsto] = await lancamentosDa(internet);
+    expect(previsto).toMatchObject({ status: "previsto", data: `${mes.slice(0, 7)}-12` });
+    const { rows } = await db.query<{ gerada_ate: string }>("select gerada_ate::text from recorrencias where id = $1", [internet]);
+    expect(rows[0].gerada_ate).toBe(mes);
+    await apagarTudo();
+  });
+
+  it("previsto apagado não volta no mesmo mês", async () => {
+    const netflix = await contaFixa(ADMIN_A, {
+      familia: FAMILIA_A,
+      descricao: "netflix",
+      categoria: await categoria(FAMILIA_A, "Assinaturas"),
+      dia: 7,
+    });
+    expect(await gerar(ADMIN_A)).toBe(1);
+    const [previsto] = await lancamentosDa(netflix);
+    await como(MEMBRO_A, () => db.query("delete from lancamentos where id = $1", [previsto.id]));
+    expect(await gerar(ADMIN_A)).toBe(0);
+    expect(await lancamentosDa(netflix)).toEqual([]);
+    await apagarTudo();
+  });
+
+  it("mudar a conta fixa muda o previsto que não foi pago; o pago fica como foi pago", async () => {
+    const contasDaCasa = await categoria(FAMILIA_A, "Contas da casa");
+    const luz = await contaFixa(ADMIN_A, { familia: FAMILIA_A, descricao: "luz", categoria: contasDaCasa, dia: 15, valor: 20_000 });
+    const agua = await contaFixa(ADMIN_A, { familia: FAMILIA_A, descricao: "água", categoria: contasDaCasa, dia: 20, valor: 9_000 });
+    await gerar(ADMIN_A);
+    const [daAgua] = await lancamentosDa(agua);
+    // A água foi paga, com o valor real
+    await como(MEMBRO_A, () =>
+      db.query("update lancamentos set status = 'pago', valor_centavos = 8_734, data = $1 where id = $2", [mes, daAgua.id]),
+    );
+
+    await como(MEMBRO_A, () =>
+      db.query("update recorrencias set valor_centavos = 23_000, dia = 31, descricao = 'energia' where id in ($1, $2)", [luz, agua]),
+    );
+    const [daLuz] = await lancamentosDa(luz);
+    expect(daLuz).toMatchObject({ status: "previsto", valor: 23_000, descricao: "energia" });
+    const { rows } = await db.query<{ fim: string }>(
+      "select privado.vencimento($1, 31::smallint)::text as fim",
+      [mes],
+    );
+    expect(daLuz.data).toBe(rows[0].fim);
+    expect((await lancamentosDa(agua))[0]).toMatchObject({ status: "pago", valor: 8_734, descricao: "água", data: mes });
+    await apagarTudo();
+  });
+
+  it("excluir a conta fixa leva os previstos; o que já foi pago fica, sem a conta fixa", async () => {
+    const academia = await contaFixa(ADMIN_A, {
+      familia: FAMILIA_A,
+      descricao: "academia",
+      categoria: await categoria(FAMILIA_A, "Saúde"),
+      dia: 5,
+    });
+    await gerar(ADMIN_A);
+    const [pago] = await lancamentosDa(academia);
+    await db.query("update lancamentos set status = 'pago' where id = $1", [pago.id]);
+    // E um previsto ainda aberto (como o de um mês seguinte)
+    await db.query("update recorrencias set gerada_ate = $1 where id = $2", [mesPassado, academia]);
+    await gerar(ADMIN_A);
+    expect((await lancamentosDa(academia)).map((l) => l.status).sort()).toEqual(["pago", "previsto"]);
+
+    const excluiu = await como(MEMBRO_A, () => db.query("delete from recorrencias where id = $1", [academia]));
+    expect(excluiu.affectedRows).toBe(1);
+    const { rows } = await db.query<{ status: string; recorrencia_id: string | null }>(
+      "select status, recorrencia_id from lancamentos where id = $1 or (descricao = 'academia' and status = 'previsto')",
+      [pago.id],
+    );
+    expect(rows).toEqual([{ status: "pago", recorrencia_id: null }]);
+    await db.query("delete from lancamentos where id = $1", [pago.id]);
+    await apagarTudo();
+  });
+
+  it("apagar a família leva tudo junto, com as contas fixas e os previstos", async () => {
+    const FAMILIA_C = "f000000c-0000-4000-8000-000000000000";
+    await db.query("insert into familias (id, nome) values ($1, 'Família C')", [FAMILIA_C]);
+    const { rows } = await db.query<{ id: string }>(
+      `insert into recorrencias (familia_id, descricao, valor_centavos, dia, categoria_id)
+       select $1, 'aluguel', 100000, 10, id from categorias where familia_id = $1 and nome = 'Moradia'
+       returning id`,
+      [FAMILIA_C],
+    );
+    await db.query(
+      `insert into lancamentos (familia_id, tipo, valor_centavos, data, descricao, categoria_id, status, recorrencia_id)
+       select $1, 'despesa', 100000, current_date, 'aluguel', categoria_id, s, $2
+       from recorrencias, unnest(array['pago', 'previsto']) as s where id = $2`,
+      [FAMILIA_C, rows[0].id],
+    );
+    await db.query("delete from familias where id = $1", [FAMILIA_C]);
+    for (const tabela of ["recorrencias", "lancamentos", "categorias"]) {
+      const { rows: sobrou } = await db.query(`select 1 from ${tabela} where familia_id = $1`, [FAMILIA_C]);
+      expect(sobrou, tabela).toEqual([]);
+    }
+  });
+
+  it("sem login, nem a função de gerar", async () => {
+    await expect(como(null, () => db.query("select public.gerar_previstos_do_mes()"))).rejects.toThrow(
+      /permission denied/,
+    );
   });
 });

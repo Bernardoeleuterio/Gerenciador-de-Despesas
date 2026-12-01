@@ -2,21 +2,23 @@ import { diaDaSemana } from "@/lib/lancamento-rapido/datas";
 import { mesAnterior, mesDe } from "@/lib/meses";
 import { sementeDe, sorteador, type Sorteio } from "@/lib/sorteio";
 import { CATEGORIAS_PADRAO } from "./categorias-padrao";
-import { VERSAO_DEMO, type EstadoDemo, type LancamentoGuardado } from "./estado-demo";
+import { VERSAO_DEMO, type EstadoDemo, type LancamentoGuardado, type RecorrenciaGuardada } from "./estado-demo";
 import type { Categoria, Conta, Convite, Membro } from "./repositorio";
 
 /**
  * A família de exemplo da demo: seis meses de gastos que parecem de verdade —
  * salário no dia 5, aluguel no dia 10, mercado todo sábado, delivery no fim de
- * semana, a conta de luz mudando de um mês para o outro.
+ * semana, a conta de luz mudando de um mês para o outro. As contas que se
+ * repetem são contas fixas: no mês de hoje, as que ainda não venceram estão
+ * previstas, esperando alguém marcar como paga.
  *
  * Tudo sai de uma semente: a mesma semente e o mesmo "hoje" dão exatamente os
  * mesmos dados (é o que deixa os prints do README reproduzíveis). Cada mês
  * tem a sua própria semente, então outubro sai sempre igual, em qualquer dia
  * em que a demo abrir.
  *
- * O gerador cresce junto com o app: contas fixas, parcelas e orçamentos
- * entram nas etapas deles.
+ * O gerador cresce junto com o app: parcelas e orçamentos entram nas etapas
+ * deles.
  */
 
 /** A semente da família de exemplo. */
@@ -38,7 +40,38 @@ interface Gasto {
   quem: Quem;
   /** Só para ordenar o dia: a padaria de manhã vem antes do delivery da noite. */
   hora: number;
+  /** Veio de uma conta fixa: a posição dela em CONTAS_FIXAS. */
+  fixa?: number;
 }
+
+interface ContaFixa {
+  descricao: string;
+  categoria: NomeDaCategoria;
+  dia: number;
+  /** O valor esperado: é o da conta fixa, e o do previsto. */
+  centavos: number;
+  /** A conta que varia (luz, água): o valor pago sai sorteado nesta faixa, em reais. */
+  varia?: [number, number];
+  forma: Forma;
+  quem: Exclude<Quem, "ninguem">;
+  hora: number;
+}
+
+/** As contas fixas da família de exemplo, com os salários. */
+const CONTAS_FIXAS: readonly ContaFixa[] = [
+  { descricao: "salário", categoria: "Salário", dia: 5, centavos: 420_000, forma: "pix", quem: "voce", hora: 6 },
+  { descricao: "salário", categoria: "Salário", dia: 5, centavos: 300_000, forma: "pix", quem: "ana", hora: 6 },
+  { descricao: "academia", categoria: "Saúde", dia: 5, centavos: 10_990, forma: "cartao", quem: "voce", hora: 7 },
+  { descricao: "netflix", categoria: "Assinaturas", dia: 7, centavos: 4_490, forma: "cartao", quem: "voce", hora: 9 },
+  { descricao: "curso de inglês", categoria: "Educação", dia: 8, centavos: 32_000, forma: "pix", quem: "ana", hora: 10 },
+  { descricao: "aluguel", categoria: "Moradia", dia: 10, centavos: 180_000, forma: "pix", quem: "voce", hora: 9 },
+  { descricao: "condomínio", categoria: "Moradia", dia: 10, centavos: 42_000, forma: "pix", quem: "voce", hora: 9 },
+  { descricao: "internet", categoria: "Contas da casa", dia: 12, centavos: 9_990, forma: "pix", quem: "voce", hora: 9 },
+  { descricao: "spotify", categoria: "Assinaturas", dia: 14, centavos: 2_190, forma: "cartao", quem: "ana", hora: 9 },
+  { descricao: "luz", categoria: "Contas da casa", dia: 15, centavos: 20_000, varia: [140, 260], forma: "pix", quem: "voce", hora: 10 },
+  { descricao: "celular", categoria: "Contas da casa", dia: 18, centavos: 5_999, forma: "cartao", quem: "ana", hora: 9 },
+  { descricao: "água", categoria: "Contas da casa", dia: 20, centavos: 9_000, varia: [68, 112], forma: "pix", quem: "voce", hora: 10 },
+];
 
 function diasNoMes(mes: string): number {
   const [ano, numero] = mes.split("-").map(Number);
@@ -69,17 +102,12 @@ function gastosDoMes(mes: string, semente: number): Map<string, Gasto[]> {
   // Quem pagou: um ou outro; de vez em quando, ninguém em especial
   const quem = (): Quem => (sorteio.chance(0.08) ? "ninguem" : sorteio.um(["voce", "ana"]));
 
-  // Todo mês, no mesmo dia
-  lancar(5, { descricao: "academia", categoria: "Saúde", centavos: 10_990, forma: "cartao", quem: "voce", hora: 7 });
-  lancar(7, { descricao: "netflix", categoria: "Assinaturas", centavos: 4_490, forma: "cartao", quem: "voce", hora: 9 });
-  lancar(8, { descricao: "curso de inglês", categoria: "Educação", centavos: 32_000, forma: "pix", quem: "ana", hora: 10 });
-  lancar(10, { descricao: "aluguel", categoria: "Moradia", centavos: 180_000, forma: "pix", quem: "voce", hora: 9 });
-  lancar(10, { descricao: "condomínio", categoria: "Moradia", centavos: 42_000, forma: "pix", quem: "voce", hora: 9 });
-  lancar(12, { descricao: "internet", categoria: "Contas da casa", centavos: 9_990, forma: "pix", quem: "voce", hora: 9 });
-  lancar(14, { descricao: "spotify", categoria: "Assinaturas", centavos: 2_190, forma: "cartao", quem: "ana", hora: 9 });
-  lancar(15, { descricao: "luz", categoria: "Contas da casa", centavos: valor(sorteio, 140, 260), forma: "pix", quem: "voce", hora: 10 });
-  lancar(18, { descricao: "celular", categoria: "Contas da casa", centavos: 5_999, forma: "cartao", quem: "ana", hora: 9 });
-  lancar(20, { descricao: "água", categoria: "Contas da casa", centavos: valor(sorteio, 68, 112), forma: "pix", quem: "voce", hora: 10 });
+  // Todo mês, no mesmo dia: as contas fixas. A luz e a água mudam de um mês
+  // para o outro (e o sorteio delas vem nesta ordem, para os meses saírem
+  // iguais aos de antes das contas fixas)
+  CONTAS_FIXAS.forEach(({ descricao, categoria, dia, centavos, varia, forma, quem, hora }, fixa) => {
+    lancar(dia, { descricao, categoria, centavos: varia ? valor(sorteio, ...varia) : centavos, forma, quem, hora, fixa });
+  });
   lancar(sorteio.inteiro(2, 6), {
     descricao: "ração",
     categoria: "Pets",
@@ -140,11 +168,8 @@ function gastosDoMes(mes: string, semente: number): Map<string, Gasto[]> {
     lancar(sorteio.inteiro(1, 28), { descricao: "chaveiro", categoria: "Outros", centavos: preco(sorteio, 30, 60), forma: "dinheiro", quem: "voce", hora: 13 });
   }
 
-  // O que entra: os dois salários no dia 5 e, de vez em quando, um freela da
-  // Ana. (Depois de todos os gastos, para os gastos de cada mês saírem iguais
-  // aos de antes das receitas.)
-  lancar(5, { descricao: "salário", categoria: "Salário", centavos: 420_000, forma: "pix", quem: "voce", hora: 6 });
-  lancar(5, { descricao: "salário", categoria: "Salário", centavos: 300_000, forma: "pix", quem: "ana", hora: 6 });
+  // De vez em quando, um freela da Ana. (Depois de todos os gastos, para os
+  // gastos de cada mês saírem iguais aos de antes das receitas.)
   if (sorteio.chance(0.5)) {
     lancar(sorteio.inteiro(8, 25), { descricao: "freela", categoria: "Renda extra", centavos: preco(sorteio, 350, 900), forma: "pix", quem: "ana", hora: 18 });
   }
@@ -153,8 +178,9 @@ function gastosDoMes(mes: string, semente: number): Map<string, Gasto[]> {
 }
 
 /**
- * A família de exemplo, como a demo guarda: o mês de `hoje` até `hoje`, e os
- * cinco meses anteriores inteiros.
+ * A família de exemplo, como a demo guarda: o mês de `hoje` até `hoje` (e as
+ * contas fixas que ainda vão vencer, previstas), e os cinco meses anteriores
+ * inteiros.
  */
 export function familiaDeExemplo(hoje: string, semente: number = SEMENTE_DO_EXEMPLO): EstadoDemo {
   // Primeiro o que não depende do dia: família, pessoas, categorias e contas
@@ -189,6 +215,18 @@ export function familiaDeExemplo(hoje: string, semente: number = SEMENTE_DO_EXEM
 
   const categoria = new Map(categorias.map((item) => [item.nome, item]));
   const pessoa: Record<Quem, string | null> = { voce: voce.id, ana: ana.id, ninguem: null };
+  // Já geraram o previsto do mês de hoje: é o que o exemplo traz
+  const recorrencias: RecorrenciaGuardada[] = CONTAS_FIXAS.map((fixa) => ({
+    id: fixo.uuid(),
+    tipo: categoria.get(fixa.categoria)!.tipo,
+    descricao: fixa.descricao,
+    valorCentavos: fixa.centavos,
+    dia: fixa.dia,
+    categoriaId: categoria.get(fixa.categoria)!.id,
+    contaId: contas[fixa.forma].id,
+    pagoPor: pessoa[fixa.quem],
+    geradaAte: `${mesDe(hoje)}-01`,
+  }));
 
   const meses = [mesDe(hoje)];
   while (meses.length < MESES_DO_EXEMPLO) meses.unshift(mesAnterior(meses[0]));
@@ -199,20 +237,25 @@ export function familiaDeExemplo(hoje: string, semente: number = SEMENTE_DO_EXEM
     const porDia = gastosDoMes(mes, semente);
     const ids = sorteador(sementeDe(`${semente}:${mes}:ids`));
     for (const data of [...porDia.keys()].sort()) {
-      if (data > hoje) break; // gasto não tem data no futuro
+      // Gasto não tem data no futuro; conta fixa que ainda vai vencer, sim, como prevista
+      const previsto = data > hoje;
       for (const gasto of porDia.get(data)!.sort((a, b) => a.hora - b.hora)) {
+        if (previsto && gasto.fixa === undefined) continue;
         const daCategoria = categoria.get(gasto.categoria)!;
+        const recorrencia = gasto.fixa === undefined ? null : recorrencias[gasto.fixa];
         lancamentos.push({
           id: ids.uuid(),
           tipo: daCategoria.tipo,
-          valorCentavos: gasto.centavos,
+          // O previsto tem o valor esperado; o que já foi pago, o de verdade
+          valorCentavos: previsto ? recorrencia!.valorCentavos : gasto.centavos,
           data,
           descricao: gasto.descricao,
           categoriaId: daCategoria.id,
           contaId: contas[gasto.forma].id,
           pagoPor: pessoa[gasto.quem],
-          status: "pago",
+          status: previsto ? "previsto" : "pago",
           sequencia: sequencia++,
+          recorrenciaId: recorrencia?.id ?? null,
         });
       }
     }
@@ -229,5 +272,6 @@ export function familiaDeExemplo(hoje: string, semente: number = SEMENTE_DO_EXEM
     proximaSequencia: sequencia,
     convites,
     regras: [],
+    recorrencias,
   };
 }

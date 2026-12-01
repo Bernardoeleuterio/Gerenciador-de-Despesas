@@ -17,14 +17,15 @@ export function colocarNaLista(lista: readonly Lancamento[], lancamento: Lancame
   return nova.sort((a, b) => b.data.localeCompare(a.data));
 }
 
-/** O que dá para mudar na tela de edição. */
+/** O que dá para mudar na tela de edição (e na de pagar uma conta fixa). */
 export type Editavel = Pick<
   Lancamento,
-  "tipo" | "valorCentavos" | "descricao" | "categoriaId" | "data" | "contaId" | "pagoPor"
+  "tipo" | "valorCentavos" | "descricao" | "categoriaId" | "data" | "contaId" | "pagoPor" | "status"
 >;
 
-// O tipo e a categoria vão juntos: trocar de gasto para receita troca a categoria também
-const CAMPOS = ["tipo", "valorCentavos", "descricao", "categoriaId", "data", "contaId", "pagoPor"] as const;
+// O tipo e a categoria vão juntos: trocar de gasto para receita troca a
+// categoria também. E o status, para o "Desfazer" de quem marcou como paga.
+const CAMPOS = ["tipo", "valorCentavos", "descricao", "categoriaId", "data", "contaId", "pagoPor", "status"] as const;
 
 /** Só o que mudou: é o que vai para o banco. */
 export function oQueMudou(original: Lancamento, editado: Editavel): AlteracaoLancamento {

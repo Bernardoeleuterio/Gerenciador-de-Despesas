@@ -39,3 +39,9 @@ export function lerNumero(texto: string): Numero | null {
 export function valorValido(centavos: number): boolean {
   return Number.isSafeInteger(centavos) && centavos >= VALOR_MINIMO && centavos <= VALOR_MAXIMO;
 }
+
+/** O que se digita num campo de valor ("50", "R$ 50,90"): em centavos, ou nulo se não é um valor que o banco aceita. */
+export function lerValorDigitado(texto: string): number | null {
+  const numero = lerNumero(texto.trim().replace(/^r\$\s*/i, ""));
+  return numero && valorValido(numero.centavos) ? numero.centavos : null;
+}

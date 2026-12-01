@@ -26,10 +26,16 @@ function parteDoMes(centavos: number, total: number): string {
 /**
  * O mês em números: o total gasto, o saldo (quando há receita) e, embaixo, o
  * gasto por categoria e por pessoa. Tudo sai do resumir(), na hora, a partir
- * dos lançamentos do mês.
+ * dos lançamentos do mês. `entre` vai entre o saldo e o gasto por categoria:
+ * é onde ficam as contas do mês, para o lembrete aparecer sem rolar a tela.
  */
-export function ResumoDoMes(props: { lancamentos: Lancamento[]; categorias: Categoria[]; membros: Membro[] }) {
-  const { lancamentos, categorias, membros } = props;
+export function ResumoDoMes(props: {
+  lancamentos: Lancamento[];
+  categorias: Categoria[];
+  membros: Membro[];
+  entre?: ReactNode;
+}) {
+  const { lancamentos, categorias, membros, entre } = props;
   const [todas, setTodas] = useState(false);
 
   const resumo = resumir(lancamentos);
@@ -54,42 +60,52 @@ export function ResumoDoMes(props: { lancamentos: Lancamento[]; categorias: Cate
   const escondidas = porCategoria.length - CATEGORIAS_DE_CARA;
 
   return (
-    <section aria-labelledby="gasto-no-mes" className="flex flex-col gap-7">
-      <div>
-        <h2 id="gasto-no-mes" className="text-sm text-zinc-500">
-          Gasto no mês
-        </h2>
-        <p className="mt-1 text-[clamp(2.5rem,12vw,3rem)] leading-none font-semibold tracking-tight">
-          {formatarReais(total)}
-        </p>
-        {!temReceita && total > 0 && (
-          <p className="mt-3 text-sm text-zinc-500">
-            Lance o que entrou no mês, como{" "}
-            <span className="font-medium whitespace-nowrap text-zinc-700 dark:text-zinc-300">+3500 salário</span>, e o
-            saldo aparece aqui.
+    <>
+      <section aria-labelledby="gasto-no-mes" className="flex flex-col gap-7">
+        <div>
+          <h2 id="gasto-no-mes" className="text-sm text-zinc-500">
+            Gasto no mês
+          </h2>
+          <p className="mt-1 text-[clamp(2.5rem,12vw,3rem)] leading-none font-semibold tracking-tight">
+            {formatarReais(total)}
           </p>
-        )}
-      </div>
+          {!temReceita && total > 0 && (
+            <p className="mt-3 text-sm text-zinc-500">
+              Lance o que entrou no mês, como{" "}
+              <span className="font-medium whitespace-nowrap text-zinc-700 dark:text-zinc-300">+3500 salário</span>, e o
+              saldo aparece aqui.
+            </p>
+          )}
+        </div>
 
-      {temReceita && <SaldoDoMes resumo={resumo} />}
+        {temReceita && <SaldoDoMes resumo={resumo} />}
+      </section>
+
+      {entre}
 
       {total > 0 && (
-        <Barras titulo="Por categoria" linhas={todas ? porCategoria : porCategoria.slice(0, CATEGORIAS_DE_CARA)} total={total}>
-          {escondidas > 0 && (
-            <button
-              type="button"
-              className={`${botaoDiscreto} -ml-3 self-start`}
-              aria-expanded={todas}
-              onClick={() => setTodas(!todas)}
-            >
-              {todas ? "Mostrar menos" : escondidas === 1 ? "Mais 1 categoria" : `Mais ${escondidas} categorias`}
-            </button>
-          )}
-        </Barras>
-      )}
+        <div className="flex flex-col gap-7">
+          <Barras
+            titulo="Por categoria"
+            linhas={todas ? porCategoria : porCategoria.slice(0, CATEGORIAS_DE_CARA)}
+            total={total}
+          >
+            {escondidas > 0 && (
+              <button
+                type="button"
+                className={`${botaoDiscreto} -ml-3 self-start`}
+                aria-expanded={todas}
+                onClick={() => setTodas(!todas)}
+              >
+                {todas ? "Mostrar menos" : escondidas === 1 ? "Mais 1 categoria" : `Mais ${escondidas} categorias`}
+              </button>
+            )}
+          </Barras>
 
-      {total > 0 && membros.length > 1 && <Barras titulo="Por pessoa" linhas={porPessoa} total={total} />}
-    </section>
+          {membros.length > 1 && <Barras titulo="Por pessoa" linhas={porPessoa} total={total} />}
+        </div>
+      )}
+    </>
   );
 }
 
@@ -117,9 +133,10 @@ function SaldoDoMes({ resumo }: { resumo: Resumo }) {
         {previsto && resumo.despesasPrevistasCentavos > 0 && (
           <LinhaDoSaldo nome="Ainda a pagar" centavos={resumo.despesasPrevistasCentavos} />
         )}
+        {/* Não é a previsão do mês: só as contas fixas entram, o dia a dia não */}
         {previsto && (
           <LinhaDoSaldo
-            nome={`Deve ${sobra(resumo.saldoPrevistoCentavos) === "Faltou" ? "faltar" : "sobrar"} no fim do mês`}
+            nome={`Com o previsto, ${resumo.saldoPrevistoCentavos < 0 ? "falta" : "sobra"}`}
             centavos={Math.abs(resumo.saldoPrevistoCentavos)}
             resultado
           />

@@ -6,7 +6,8 @@ import { agruparPorDia } from "@/lib/resumo";
 /**
  * Os gastos e as receitas do mês, dia a dia, do mais recente para o mais
  * antigo. Tocar num lançamento abre a edição. A receita aparece com "+" e em
- * verde; o total do dia é só do que se gastou.
+ * verde; o total do dia é só do que se gastou. O previsto (a conta fixa ainda
+ * não paga) não está aqui: fica nas contas do mês, até ser pago.
  */
 export function ListaDoMes(props: {
   mes: string;
@@ -18,7 +19,8 @@ export function ListaDoMes(props: {
   recente: string | null;
   onEditar: (lancamento: Lancamento) => void;
 }) {
-  const { mes, lancamentos, categorias, membros, hoje, recente, onEditar } = props;
+  const { mes, categorias, membros, hoje, recente, onEditar } = props;
+  const lancamentos = props.lancamentos.filter((lancamento) => lancamento.status === "pago");
   const categoria = new Map(categorias.map((item) => [item.id, item]));
   const membro = new Map(membros.map((item) => [item.id, item]));
   // Numa família de uma pessoa só, "quem pagou" não diz nada

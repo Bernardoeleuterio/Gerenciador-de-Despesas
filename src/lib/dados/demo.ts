@@ -1,25 +1,33 @@
 import { hojeEmSaoPaulo } from "@/lib/lancamento-rapido/datas";
+import { mesDe } from "@/lib/meses";
+import { vencimentoNoMes } from "@/lib/recorrencias";
 import { CATEGORIAS_PADRAO } from "./categorias-padrao";
-import { VERSAO_DEMO, type EstadoDemo, type LancamentoGuardado } from "./estado-demo";
+import { VERSAO_DEMO, type EstadoDemo, type LancamentoGuardado, type RecorrenciaGuardada } from "./estado-demo";
 import { familiaDeExemplo } from "./exemplo";
 import {
   ErroRepositorio,
   ordenarPor,
+  ordenarRecorrencias,
   type AlteracaoLancamento,
+  type AlteracaoRecorrencia,
   type Categoria,
   type Conta,
   type Convite,
   type Familia,
   type Lancamento,
   type Membro,
+  type NovaRecorrencia,
   type NovoConvite,
   type NovoLancamento,
+  type Recorrencia,
   type Regra,
   type Repositorio,
 } from "./repositorio";
 import {
   limitesDoMes,
   validarAlteracaoLancamento,
+  validarAlteracaoRecorrencia,
+  validarNovaRecorrencia,
   validarNovoConvite,
   validarNovoLancamento,
   validarRegra,
@@ -85,6 +93,7 @@ export function familiaVazia(): EstadoDemo {
     proximaSequencia: 1,
     convites: [],
     regras: [],
+    recorrencias: [],
   };
 }
 
@@ -101,11 +110,12 @@ function carregar(armazenamento: Armazenamento | null): EstadoDemo | null {
       Array.isArray(estado.contas) &&
       Array.isArray(estado.lancamentos);
     if (!valido) return null;
-    // Guardado antes dos convites e das regras existirem: segue valendo, sem nenhum
+    // Guardado antes dos convites, das regras ou das contas fixas existirem: segue valendo, sem nenhum
     return {
       ...(estado as EstadoDemo),
       convites: Array.isArray(estado.convites) ? estado.convites : [],
       regras: Array.isArray(estado.regras) ? estado.regras : [],
+      recorrencias: Array.isArray(estado.recorrencias) ? estado.recorrencias : [],
     };
   } catch {
     // JSON quebrado ou armazenamento bloqueado (aba anônima): começa do zero
@@ -125,6 +135,20 @@ function semSequencia(guardado: LancamentoGuardado): Lancamento {
     contaId: guardado.contaId,
     pagoPor: guardado.pagoPor,
     status: guardado.status,
+  };
+}
+
+/** A conta fixa como a tela vê: sem o controle de até quando já gerou. */
+function semGeracao(guardada: RecorrenciaGuardada): Recorrencia {
+  return {
+    id: guardada.id,
+    tipo: guardada.tipo,
+    descricao: guardada.descricao,
+    valorCentavos: guardada.valorCentavos,
+    dia: guardada.dia,
+    categoriaId: guardada.categoriaId,
+    contaId: guardada.contaId,
+    pagoPor: guardada.pagoPor,
   };
 }
 
@@ -286,6 +310,9 @@ export class RepositorioDemo implements Repositorio {
     for (const conta of this.estado.contas) {
       if (conta.donoId === id) conta.donoId = null;
     }
+    for (const recorrencia of this.estado.recorrencias) {
+      if (recorrencia.pagoPor === id) recorrencia.pagoPor = null;
+    }
     this.salvar();
   }
 
@@ -304,6 +331,97 @@ export class RepositorioDemo implements Repositorio {
     }
     this.salvar();
     return structuredClone(regra);
+  }
+
+  async recorrencias(): Promise<Recorrencia[]> {
+    return ordenarRecorrencias(this.estado.recorrencias.map(semGeracao));
+  }
+
+  async criarRecorrencia(nova: NovaRecorrencia): Promise<Recorrencia> {
+    const dados = validarNovaRecorrencia(nova);
+    this.conferirReferencias(dados);
+    const recorrencia: RecorrenciaGuardada = {
+      id: crypto.randomUUID(),
+      tipo: dados.tipo,
+      descricao: dados.descricao,
+      valorCentavos: dados.valorCentavos,
+      dia: dados.dia,
+      categoriaId: dados.categoriaId,
+      contaId: dados.contaId ?? null,
+      pagoPor: dados.pagoPor ?? null,
+      geradaAte: null,
+    };
+    this.estado.recorrencias.push(recorrencia);
+    this.salvar();
+    return semGeracao(recorrencia);
+  }
+
+  async alterarRecorrencia(id: string, mudancas: AlteracaoRecorrencia): Promise<Recorrencia> {
+    const dados = validarAlteracaoRecorrencia(mudancas);
+    const recorrencia = this.buscarRecorrencia(id);
+    this.conferirReferencias(dados, recorrencia);
+
+    const campos = Object.entries(dados).filter(([, valor]) => valor !== undefined);
+    for (const [campo, valor] of campos) Object.assign(recorrencia, { [campo]: valor });
+    // O papel do gatilho do banco: o previsto ainda não pago, deste mês em
+    // diante, muda junto; o que já foi pago fica como foi pago
+    if (campos.length > 0) {
+      const inicio = `${mesDe(this.hoje())}-01`;
+      for (const lancamento of this.estado.lancamentos) {
+        if (lancamento.recorrenciaId !== id || lancamento.status !== "previsto" || lancamento.data < inicio) continue;
+        Object.assign(lancamento, {
+          tipo: recorrencia.tipo,
+          valorCentavos: recorrencia.valorCentavos,
+          descricao: recorrencia.descricao,
+          categoriaId: recorrencia.categoriaId,
+          contaId: recorrencia.contaId,
+          pagoPor: recorrencia.pagoPor,
+          data: vencimentoNoMes(mesDe(lancamento.data), recorrencia.dia),
+        });
+      }
+    }
+    this.salvar();
+    return semGeracao(recorrencia);
+  }
+
+  async excluirRecorrencia(id: string): Promise<void> {
+    const recorrencia = this.buscarRecorrencia(id);
+    this.estado.recorrencias.splice(this.estado.recorrencias.indexOf(recorrencia), 1);
+    // O papel do gatilho e da FK do banco: os previstos saem; o que foi pago
+    // fica, sem a conta fixa
+    this.estado.lancamentos = this.estado.lancamentos.filter(
+      (lancamento) => !(lancamento.recorrenciaId === id && lancamento.status === "previsto"),
+    );
+    for (const lancamento of this.estado.lancamentos) {
+      if (lancamento.recorrenciaId === id) lancamento.recorrenciaId = null;
+    }
+    this.salvar();
+  }
+
+  async gerarPrevistos(): Promise<number> {
+    const mes = mesDe(this.hoje());
+    const inicio = `${mes}-01`;
+    let criados = 0;
+    for (const recorrencia of this.estado.recorrencias) {
+      if (recorrencia.geradaAte !== null && recorrencia.geradaAte >= inicio) continue;
+      recorrencia.geradaAte = inicio;
+      this.estado.lancamentos.push({
+        id: crypto.randomUUID(),
+        tipo: recorrencia.tipo,
+        valorCentavos: recorrencia.valorCentavos,
+        data: vencimentoNoMes(mes, recorrencia.dia),
+        descricao: recorrencia.descricao,
+        categoriaId: recorrencia.categoriaId,
+        contaId: recorrencia.contaId,
+        pagoPor: recorrencia.pagoPor,
+        status: "previsto",
+        sequencia: this.estado.proximaSequencia++,
+        recorrenciaId: recorrencia.id,
+      });
+      criados++;
+    }
+    if (criados > 0) this.salvar();
+    return criados;
   }
 
   /**
@@ -343,12 +461,21 @@ export class RepositorioDemo implements Repositorio {
     return lancamento;
   }
 
+  private buscarRecorrencia(id: string): RecorrenciaGuardada {
+    const recorrencia = this.estado.recorrencias.find((item) => item.id === id);
+    if (!recorrencia) throw new ErroRepositorio("nao_encontrado", "Conta fixa não encontrada.");
+    return recorrencia;
+  }
+
   /**
    * O papel das FKs compostas do banco: tudo aponta para algo desta família, e
    * a categoria é do tipo do lançamento — o que vale depois da mudança, com o
    * que não mudou vindo do lançamento `atual`.
    */
-  private conferirReferencias(dados: AlteracaoLancamento, atual?: Lancamento): void {
+  private conferirReferencias(
+    dados: Pick<AlteracaoLancamento, "tipo" | "categoriaId" | "contaId" | "pagoPor">,
+    atual?: Pick<Lancamento, "tipo" | "categoriaId">,
+  ): void {
     const { categorias, contas, membros } = this.estado;
     if (dados.categoriaId !== undefined && !categorias.some((item) => item.id === dados.categoriaId)) {
       throw new ErroRepositorio("invalido", "A categoria não é desta família.");

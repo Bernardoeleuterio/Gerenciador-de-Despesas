@@ -1,4 +1,4 @@
-import type { Categoria, Conta, Convite, Familia, Lancamento, Membro, Regra } from "./repositorio";
+import type { Categoria, Conta, Convite, Familia, Lancamento, Membro, Recorrencia, Regra } from "./repositorio";
 
 // O formato em que a demo guarda tudo no localStorage. Mudou o formato de um
 // jeito que o antigo não serve mais? Sobe a versão, e quem tinha o antigo
@@ -6,11 +6,20 @@ import type { Categoria, Conta, Convite, Familia, Lancamento, Membro, Regra } fr
 //
 // 2: as categorias de receita (Etapa 9). O que estava guardado não tem onde
 // pôr uma receita, e a família de exemplo ganhou o salário.
-export const VERSAO_DEMO = 2;
+// 3: as contas fixas (Etapa 10). A família de exemplo ganhou as dela, com os
+// previstos do mês.
+export const VERSAO_DEMO = 3;
 
 export interface LancamentoGuardado extends Lancamento {
   /** Ordem de criação: desempata lançamentos do mesmo dia. */
   sequencia: number;
+  /** A conta fixa de onde veio (o papel de lancamentos.recorrencia_id); a tela não vê. */
+  recorrenciaId?: string | null;
+}
+
+export interface RecorrenciaGuardada extends Recorrencia {
+  /** O primeiro dia (`AAAA-MM-01`) do último mês em que o previsto já foi gerado. */
+  geradaAte: string | null;
 }
 
 export interface EstadoDemo {
@@ -24,4 +33,5 @@ export interface EstadoDemo {
   proximaSequencia: number;
   convites: Convite[];
   regras: Regra[];
+  recorrencias: RecorrenciaGuardada[];
 }

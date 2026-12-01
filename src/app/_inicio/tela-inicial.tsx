@@ -24,6 +24,7 @@ import { hojeEmSaoPaulo } from "@/lib/lancamento-rapido";
 import { mesAnterior, mesDe, mesSeguinte } from "@/lib/meses";
 import { MODO } from "@/lib/modo";
 import { AvisoDesfazer, type Aviso } from "./aviso-desfazer";
+import { ContasDoMes } from "./contas-do-mes";
 import { Doca } from "./doca";
 import { EditarLancamento } from "./editar-lancamento";
 import { colocarNaLista, comoEra } from "./lista";
@@ -73,10 +74,27 @@ function guardarUltimaConta(contaId: string): void {
   }
 }
 
-/** O aviso fala do que foi lançado: "Gasto salvo.", "Receita salva.". */
-const AVISOS: Record<TipoLancamento, Record<"salvo" | "desfeito" | "excluido" | "movido", string>> = {
-  despesa: { salvo: "Gasto salvo", desfeito: "Gasto desfeito", excluido: "Gasto excluído", movido: "Gasto movido" },
-  receita: { salvo: "Receita salva", desfeito: "Receita desfeita", excluido: "Receita excluída", movido: "Receita movida" },
+/** O aviso fala do que foi lançado: "Gasto salvo.", "Receita salva.", "Conta paga.". */
+const AVISOS: Record<
+  TipoLancamento,
+  Record<"salvo" | "desfeito" | "excluido" | "movido" | "paga" | "previstoExcluido", string>
+> = {
+  despesa: {
+    salvo: "Gasto salvo",
+    desfeito: "Gasto desfeito",
+    excluido: "Gasto excluído",
+    movido: "Gasto movido",
+    paga: "Conta paga",
+    previstoExcluido: "Conta prevista excluída",
+  },
+  receita: {
+    salvo: "Receita salva",
+    desfeito: "Receita desfeita",
+    excluido: "Receita excluída",
+    movido: "Receita movida",
+    paga: "Receita recebida",
+    previstoExcluido: "Receita prevista excluída",
+  },
 };
 
 /** Para criar de novo um lançamento excluído (o "desfazer" da exclusão). */
@@ -93,10 +111,24 @@ function comoNovo(lancamento: Lancamento): NovoLancamento {
   };
 }
 
+/**
+ * As contas fixas do mês aparecem sozinhas: a primeira abertura do app no mês
+ * cria os previstos. Se não der (sem rede), a tela abre mesmo assim, e a
+ * próxima abertura tenta de novo.
+ */
+async function gerarPrevistos(): Promise<void> {
+  try {
+    await (await obterRepositorio()).gerarPrevistos();
+  } catch {
+    // fica para a próxima
+  }
+}
+
 async function carregar(): Promise<Dados> {
   const repo = await obterRepositorio();
   const hoje = hojeEmSaoPaulo();
   const mes = mesDe(hoje);
+  await gerarPrevistos();
   const [familia, eu, membros, categorias, contas, regras, lancamentos] = await Promise.all([
     repo.familia(),
     repo.euMesmo(),
@@ -219,12 +251,16 @@ export function TelaInicial() {
     const hoje = hojeEmSaoPaulo();
     if (hoje === dados.hoje) return buscarDeNovo();
 
-    // O dia virou com o app aberto: quem olhava o mês de hoje vai para o mês novo
+    // O dia virou com o app aberto: quem olhava o mês de hoje vai para o mês
+    // novo — e, se o mês virou, as contas fixas dele aparecem antes
     const mes = dados.mes === mesDe(dados.hoje) ? mesDe(hoje) : dados.mes;
     mudarDados((atual) => ({ ...atual, hoje, mes, buscando: true }));
-    buscarMes(mes).catch(() => {
-      mudarDados((atual) => (atual.mes === mes ? { ...atual, mes: dados.mes, buscando: false } : atual));
-    });
+    const virouOMes = mesDe(hoje) !== mesDe(dados.hoje);
+    (virouOMes ? gerarPrevistos() : Promise.resolve())
+      .then(() => buscarMes(mes))
+      .catch(() => {
+        mudarDados((atual) => (atual.mes === mes ? { ...atual, mes: dados.mes, buscando: false } : atual));
+      });
   });
 
   const pronto = estado.tipo === "pronto";
@@ -338,10 +374,18 @@ export function TelaInicial() {
       setEditando(null);
       setRecente(alterado.id);
       const mes = mesDe(alterado.data);
+      const mesmoMes = mes === mesDe(original.data);
+      const pagou = original.status === "previsto" && alterado.status === "pago";
+      const { paga, movido } = AVISOS[alterado.tipo];
       setAviso({
         chave: `${alterado.id}-${Date.now()}`,
-        texto:
-          mes === mesDe(original.data) ? "Alteração salva." : `${AVISOS[alterado.tipo].movido} para ${nomeDoMes(mes)}.`,
+        texto: pagou
+          ? mesmoMes
+            ? `${paga}.`
+            : `${paga} em ${nomeDoMes(mes)}.`
+          : mesmoMes
+            ? "Alteração salva."
+            : `${movido} para ${nomeDoMes(mes)}.`,
         desfazer: () => void desfazerAlteracao(original, mudancas),
       });
     },
@@ -353,9 +397,10 @@ export function TelaInicial() {
       await (await obterRepositorio()).excluirLancamento(lancamento.id);
       mudarAqui((dados) => ({ ...dados, lancamentos: dados.lancamentos.filter((l) => l.id !== lancamento.id) }));
       setEditando(null);
+      const { excluido, previstoExcluido } = AVISOS[lancamento.tipo];
       setAviso({
         chave: `${lancamento.id}-excluido`,
-        texto: `${AVISOS[lancamento.tipo].excluido}.`,
+        texto: `${lancamento.status === "previsto" ? previstoExcluido : excluido}.`,
         desfazer: () => void desfazerExclusao(lancamento),
       });
     },
@@ -431,6 +476,7 @@ export function TelaInicial() {
   const { dados } = estado;
   const mesDeHoje = mesDe(dados.hoje);
   const noMesDeHoje = dados.mes === mesDeHoje;
+  const previstos = dados.lancamentos.filter((lancamento) => lancamento.status === "previsto");
 
   return (
     <>
@@ -443,6 +489,9 @@ export function TelaInicial() {
         <div className="flex items-center justify-between gap-3">
           <p className="truncate text-sm text-zinc-500">{dados.familia.nome}</p>
           <nav className="-mr-3 flex shrink-0 items-center gap-1" aria-label="Menu">
+            <Link href="/contas-fixas" className={botaoDiscreto}>
+              Contas fixas
+            </Link>
             <Link href="/membros" className={botaoDiscreto}>
               Membros
             </Link>
@@ -482,7 +531,21 @@ export function TelaInicial() {
             dados.buscando ? "opacity-40" : ""
           }`}
         >
-          <ResumoDoMes lancamentos={dados.lancamentos} categorias={dados.categorias} membros={dados.membros} />
+          <ResumoDoMes
+            lancamentos={dados.lancamentos}
+            categorias={dados.categorias}
+            membros={dados.membros}
+            entre={
+              previstos.length > 0 && (
+                <ContasDoMes
+                  previstos={previstos}
+                  categorias={dados.categorias}
+                  hoje={dados.hoje}
+                  onAbrir={setEditando}
+                />
+              )
+            }
+          />
           <ListaDoMes
             mes={dados.mes}
             lancamentos={dados.lancamentos}
@@ -521,6 +584,7 @@ export function TelaInicial() {
           key={editando.id}
           lancamento={editando}
           hoje={dados.hoje}
+          eu={dados.eu}
           membros={dados.membros}
           categorias={dados.categorias}
           contas={dados.contas}

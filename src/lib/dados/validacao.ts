@@ -2,6 +2,8 @@ import { z } from "zod";
 import {
   ErroRepositorio,
   type AlteracaoLancamento,
+  type AlteracaoRecorrencia,
+  type NovaRecorrencia,
   type NovoConvite,
   type NovoLancamento,
 } from "./repositorio";
@@ -30,6 +32,19 @@ const esquemaNovoLancamento = z.strictObject({
 });
 
 const esquemaAlteracaoLancamento = esquemaNovoLancamento.partial();
+
+/** As regras de uma conta fixa: as mesmas do lançamento, mais o dia do vencimento. */
+const esquemaNovaRecorrencia = z.strictObject({
+  tipo: z.enum(["despesa", "receita"]),
+  descricao: z.string().trim().min(1).max(120),
+  valorCentavos: z.number().int().min(1).max(1_000_000_000),
+  dia: z.number().int().min(1).max(31),
+  categoriaId: z.uuid(),
+  contaId: z.uuid().nullable().optional(),
+  pagoPor: z.uuid().nullable().optional(),
+});
+
+const esquemaAlteracaoRecorrencia = esquemaNovaRecorrencia.partial();
 
 const esquemaMes = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
 
@@ -70,6 +85,14 @@ export function validarNovoLancamento(novo: NovoLancamento): NovoLancamento {
 
 export function validarAlteracaoLancamento(mudancas: AlteracaoLancamento): AlteracaoLancamento {
   return validar(esquemaAlteracaoLancamento, mudancas, "Alteração");
+}
+
+export function validarNovaRecorrencia(nova: NovaRecorrencia): NovaRecorrencia {
+  return validar(esquemaNovaRecorrencia, nova, "Conta fixa");
+}
+
+export function validarAlteracaoRecorrencia(mudancas: AlteracaoRecorrencia): AlteracaoRecorrencia {
+  return validar(esquemaAlteracaoRecorrencia, mudancas, "Alteração");
 }
 
 export function validarRegra(termo: string, categoriaId: string): { termo: string; categoriaId: string } {

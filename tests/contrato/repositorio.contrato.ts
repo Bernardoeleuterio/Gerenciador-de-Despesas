@@ -1,6 +1,9 @@
 import { beforeEach, expect, it } from "vitest";
 import { CATEGORIAS_PADRAO } from "@/lib/dados/categorias-padrao";
-import type { NovoLancamento, Repositorio } from "@/lib/dados/repositorio";
+import type { NovaRecorrencia, NovoLancamento, Repositorio } from "@/lib/dados/repositorio";
+import { hojeEmSaoPaulo } from "@/lib/lancamento-rapido/datas";
+import { mesDe } from "@/lib/meses";
+import { vencimentoNoMes } from "@/lib/recorrencias";
 
 /** Um UUID que não é de nada nesta família. */
 const ALHEIO = "7d2b6a3e-1c4f-4e8a-9b0d-5f6e7a8b9c0d";
@@ -297,5 +300,160 @@ export function testarContrato(criar: () => Promise<Repositorio>) {
       codigo: "invalido",
     });
     expect(await repo.regras()).toEqual([]);
+  });
+
+  // ---------------------------------------------------------------------------
+  // Contas fixas. O mês é o de hoje, pelo relógio de São Paulo: no Supabase, o
+  // do banco; na demo, o do navegador.
+  // ---------------------------------------------------------------------------
+
+  const mes = () => mesDe(hojeEmSaoPaulo());
+
+  async function luz(mudancas: Partial<NovaRecorrencia> = {}): Promise<NovaRecorrencia> {
+    const contasDaCasa = (await repo.categorias()).find((categoria) => categoria.nome === "Contas da casa")!;
+    return { tipo: "despesa", descricao: "luz", valorCentavos: 20_000, dia: 15, categoriaId: contasDaCasa.id, ...mudancas };
+  }
+
+  const previstosDoMes = async () =>
+    (await repo.lancamentosDoMes(mes())).filter((lancamento) => lancamento.status === "previsto");
+
+  it("a família começa sem contas fixas", async () => {
+    expect(await repo.recorrencias()).toEqual([]);
+    expect(await repo.gerarPrevistos()).toBe(0);
+  });
+
+  it("cria a conta fixa; ao gerar, o previsto do mês aparece no dia do vencimento, uma vez só", async () => {
+    const conta = (await repo.contas())[0];
+    const eu = await repo.euMesmo();
+    const ana = (await repo.membros()).find((membro) => membro.id !== eu.id)!;
+    const criada = await repo.criarRecorrencia(await luz({ descricao: "  luz  ", contaId: conta.id, pagoPor: ana.id }));
+    expect(criada).toEqual({
+      id: expect.any(String),
+      ...(await luz()),
+      contaId: conta.id,
+      pagoPor: ana.id,
+    });
+    expect(await repo.recorrencias()).toEqual([criada]);
+    // Criar não gera: quem gera é a abertura do app
+    expect(await previstosDoMes()).toEqual([]);
+
+    expect(await repo.gerarPrevistos()).toBe(1);
+    expect(await previstosDoMes()).toEqual([
+      {
+        id: expect.any(String),
+        tipo: "despesa",
+        valorCentavos: 20_000,
+        data: vencimentoNoMes(mes(), 15),
+        descricao: "luz",
+        categoriaId: criada.categoriaId,
+        contaId: conta.id,
+        pagoPor: ana.id,
+        status: "previsto",
+      },
+    ]);
+    expect(await repo.gerarPrevistos()).toBe(0);
+    expect(await previstosDoMes()).toHaveLength(1);
+  });
+
+  it("dia 31 num mês mais curto vence no último dia; a receita fixa gera receita prevista", async () => {
+    const salario = (await repo.categorias()).find((categoria) => categoria.nome === "Salário")!;
+    await repo.criarRecorrencia(await luz({ dia: 31 }));
+    await repo.criarRecorrencia({ tipo: "receita", descricao: "salário", valorCentavos: 420_000, dia: 5, categoriaId: salario.id });
+    expect(await repo.gerarPrevistos()).toBe(2);
+    const previstos = await previstosDoMes();
+    expect(previstos.find((l) => l.descricao === "luz")!.data).toBe(vencimentoNoMes(mes(), 31));
+    expect(previstos.find((l) => l.descricao === "salário")).toMatchObject({ tipo: "receita", data: vencimentoNoMes(mes(), 5) });
+  });
+
+  it("as contas fixas vêm pelo dia do vencimento", async () => {
+    await repo.criarRecorrencia(await luz({ descricao: "luz", dia: 15 }));
+    await repo.criarRecorrencia(await luz({ descricao: "internet", dia: 12 }));
+    await repo.criarRecorrencia(await luz({ descricao: "água", dia: 20 }));
+    expect((await repo.recorrencias()).map((r) => r.descricao)).toEqual(["internet", "luz", "água"]);
+  });
+
+  it("previsto apagado não volta no mesmo mês", async () => {
+    await repo.criarRecorrencia(await luz());
+    await repo.gerarPrevistos();
+    const [previsto] = await previstosDoMes();
+    await repo.excluirLancamento(previsto.id);
+    expect(await repo.gerarPrevistos()).toBe(0);
+    expect(await previstosDoMes()).toEqual([]);
+  });
+
+  it("marcar como paga: o previsto vira pago, com o valor de verdade", async () => {
+    await repo.criarRecorrencia(await luz());
+    await repo.gerarPrevistos();
+    const [previsto] = await previstosDoMes();
+    const pago = await repo.alterarLancamento(previsto.id, { status: "pago", valorCentavos: 18_734 });
+    expect(pago).toEqual({ ...previsto, status: "pago", valorCentavos: 18_734 });
+    expect(await previstosDoMes()).toEqual([]);
+  });
+
+  it("mudar a conta fixa muda o previsto que não foi pago; o pago fica como foi pago", async () => {
+    const luzDoMes = await repo.criarRecorrencia(await luz());
+    const agua = await repo.criarRecorrencia(await luz({ descricao: "água", dia: 20, valorCentavos: 9_000 }));
+    await repo.gerarPrevistos();
+    const daAgua = (await previstosDoMes()).find((l) => l.descricao === "água")!;
+    const aguaPaga = await repo.alterarLancamento(daAgua.id, { status: "pago", valorCentavos: 8_734 });
+
+    const mudada = await repo.alterarRecorrencia(luzDoMes.id, { valorCentavos: 23_000, dia: 28, descricao: "energia" });
+    expect(mudada).toEqual({ ...luzDoMes, valorCentavos: 23_000, dia: 28, descricao: "energia" });
+    await repo.alterarRecorrencia(agua.id, { valorCentavos: 10_000 });
+
+    expect(await previstosDoMes()).toEqual([
+      expect.objectContaining({ descricao: "energia", valorCentavos: 23_000, data: vencimentoNoMes(mes(), 28) }),
+    ]);
+    const doMes = await repo.lancamentosDoMes(mes());
+    expect(doMes.find((l) => l.id === aguaPaga.id)).toEqual(aguaPaga);
+  });
+
+  it("excluir a conta fixa leva o previsto; o que já foi pago fica", async () => {
+    const luzDoMes = await repo.criarRecorrencia(await luz());
+    const agua = await repo.criarRecorrencia(await luz({ descricao: "água", dia: 20 }));
+    await repo.gerarPrevistos();
+    const daAgua = (await previstosDoMes()).find((l) => l.descricao === "água")!;
+    const aguaPaga = await repo.alterarLancamento(daAgua.id, { status: "pago" });
+
+    await repo.excluirRecorrencia(luzDoMes.id);
+    await repo.excluirRecorrencia(agua.id);
+    expect(await repo.recorrencias()).toEqual([]);
+    expect(await repo.lancamentosDoMes(mes())).toEqual([aguaPaga]);
+  });
+
+  it.each([
+    ["dia 0", { dia: 0 }],
+    ["dia 32", { dia: 32 }],
+    ["dia quebrado", { dia: 1.5 }],
+    ["valor zero", { valorCentavos: 0 }],
+    ["descrição só com espaços", { descricao: "   " }],
+    ["categoria de fora da família", { categoriaId: ALHEIO }],
+    ["conta de fora da família", { contaId: ALHEIO }],
+  ])("recusa conta fixa com %s", async (_, errado) => {
+    await expect(repo.criarRecorrencia(await luz(errado))).rejects.toMatchObject({ codigo: "invalido" });
+    expect(await repo.recorrencias()).toEqual([]);
+  });
+
+  it("receita fixa só com categoria de receita, e gasto fixo só com de despesa", async () => {
+    const salario = (await repo.categorias()).find((categoria) => categoria.nome === "Salário")!;
+    await expect(repo.criarRecorrencia(await luz({ tipo: "receita" }))).rejects.toMatchObject({ codigo: "invalido" });
+    await expect(repo.criarRecorrencia(await luz({ categoriaId: salario.id }))).rejects.toMatchObject({
+      codigo: "invalido",
+    });
+    const criada = await repo.criarRecorrencia(await luz());
+    await expect(repo.alterarRecorrencia(criada.id, { tipo: "receita" })).rejects.toMatchObject({ codigo: "invalido" });
+    expect(await repo.alterarRecorrencia(criada.id, { tipo: "receita", categoriaId: salario.id })).toMatchObject({
+      tipo: "receita",
+    });
+  });
+
+  it.each([
+    ["que não existe", ALHEIO],
+    ["que nem é um id", "nao-e-um-id"],
+  ])("alterar ou excluir conta fixa %s dá nao_encontrado", async (_, id) => {
+    await expect(repo.alterarRecorrencia(id, { valorCentavos: 100 })).rejects.toMatchObject({
+      codigo: "nao_encontrado",
+    });
+    await expect(repo.excluirRecorrencia(id)).rejects.toMatchObject({ codigo: "nao_encontrado" });
   });
 }

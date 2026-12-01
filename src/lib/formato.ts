@@ -67,3 +67,8 @@ export function tituloDoDia(dia: string, hoje: string): string {
   const data = (dia.slice(0, 4) === hoje.slice(0, 4) ? DIA_E_MES : DIA_MES_E_ANO).format(paraDate(dia));
   return `${comMaiuscula(diaDaSemana(dia))}, ${data}`;
 }
+
+/** 4590 → "45,90": o valor como a pessoa escreveria no campo. */
+export function valorNoCampo(centavos: number): string {
+  return (centavos / 100).toFixed(2).replace(".", ",");
+}
