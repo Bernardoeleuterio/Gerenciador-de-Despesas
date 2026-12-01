@@ -1,18 +1,18 @@
 # Gerenciador de Despesas
 
-App para a família lançar gastos em segundos — digitando `50 ifood` — e ver, no fim do mês, quanto foi gasto, em quê e por quem.
+App para a família lançar gastos em segundos — digitando `50 ifood` — e ver, no fim do mês, quanto foi gasto, em quê, por quem e quanto sobrou.
 
 **Demonstração:** <https://gerenciador-de-despesas-demo.vercel.app> — uma família de exemplo, com dados fictícios que ficam só no seu navegador.
 
 <p align="center">
-  <img src="docs/prints/mes.png" width="260" alt="O mês na demo: gasto total, por categoria e por pessoa">
+  <img src="docs/prints/mes.png" width="260" alt="O mês na demo: gasto total, saldo do mês e gasto por categoria">
   <img src="docs/prints/lista-escuro.png" width="260" alt="A lista do mês dia a dia, no tema escuro">
   <img src="docs/prints/editar.png" width="260" alt="A edição de um gasto, numa folha que sobe de baixo">
 </p>
 
 <p align="center"><sub>Prints da demo, com dados fictícios.</sub></p>
 
-> 🚧 **Em desenvolvimento.** Por enquanto existem a fundação (estrutura, modos, testes e CI), o banco com RLS, a camada de dados dos dois modos, o login por convite, a tela de membros, a tela de lançamento, o mês na tela em tempo real, a família de exemplo da demo, o app instalável no celular, os headers de segurança e a demo pública no ar, com uma trava no build, e a versão da família no ar. A seguir: a família usando por algumas semanas, antes das próximas funcionalidades.
+> 🚧 **Em desenvolvimento.** O MVP está pronto e no ar nas duas versões: o lançamento rápido, o mês na tela em tempo real, o login por convite, a demo pública com uma família de exemplo e o app instalável no celular. Agora vem o controle do mês: já existem as receitas e o saldo; a seguir, as contas fixas.
 
 ## Duas versões do mesmo código
 
@@ -37,14 +37,14 @@ Para os dois se comportarem igual, a **mesma suíte de testes de contrato** roda
 
 ### A família de exemplo
 
-Quem abre a demo encontra a Família Demo com seis meses de gastos que parecem de verdade: aluguel e condomínio no dia 10, mercado todo sábado, padaria várias vezes por semana, delivery no fim de semana e a conta de luz mudando de um mês para o outro. Quem gera é `familiaDeExemplo()` (`src/lib/dados/exemplo.ts`), a partir de uma semente fixa:
+Quem abre a demo encontra a Família Demo com seis meses que parecem de verdade: os dois salários no dia 5 e um freela de vez em quando, aluguel e condomínio no dia 10, mercado todo sábado, padaria várias vezes por semana, delivery no fim de semana e a conta de luz mudando de um mês para o outro. Na maioria dos meses sobra um pouco; num deles, falta. Quem gera é `familiaDeExemplo()` (`src/lib/dados/exemplo.ts`), a partir de uma semente fixa:
 
 - **A mesma semente e o mesmo dia dão os mesmos dados.** Cada mês tem a sua semente, então outubro é sempre o mesmo outubro, em qualquer dia em que a demo abrir.
-- **Os testes conferem que parece de verdade:** aluguel uma vez por mês, mercado só aos sábados, delivery só de sexta a domingo, o mês entre R$ 4.500 e R$ 9.000 — e que o parser, lendo cada descrição, chega na mesma categoria.
+- **Os testes conferem que parece de verdade:** salário no dia 5, aluguel uma vez por mês, mercado só aos sábados, delivery só de sexta a domingo, o mês entre R$ 4.500 e R$ 9.000, mês que sobra e mês que falta — e que o parser, lendo cada descrição, chega na mesma categoria.
 - **"Restaurar dados de exemplo"** volta tudo ao começo, com "Desfazer" no aviso.
 - **Os prints deste README saem da demo,** com o relógio parado em 28/11/2026: `npm run prints` refaz os prints sempre com os mesmos dados.
 
-O gerador cresce junto com o app: receitas, contas fixas, parcelas e orçamentos entram nas etapas deles.
+O gerador cresce junto com o app: contas fixas, parcelas e orçamentos entram nas etapas deles.
 
 ### A demo pública
 
@@ -64,21 +64,23 @@ Um campo só: o texto vira um lançamento. Quem faz isso é `interpretar()` (`sr
 | `120 luz pix` | R$ 120,00 · Contas da casa · Pix |
 | `600 geladeira 10x nubank` | R$ 600,00 em 10 parcelas, no cartão Nubank |
 | `tênis em 3x de 99,90` | R$ 299,70 em 3 parcelas |
-| `+3500 salário` | Receita de R$ 3.500,00 |
+| `+3500 salário` | Receita de R$ 3.500,00 · Salário |
 | `2 pizzas 80` | Não chuta: pergunta se o valor é 2 ou 80 |
 
-Ponto é milhar e vírgula é centavo, como no Brasil. "Dia 12", "12/11" e "sexta" são os mais recentes que não passam de hoje. A categoria vem primeiro das regras que a família ensinou e, depois, de palavras-chave. Os casos do dia a dia ficam em `casos.test.ts`, um por linha.
+Ponto é milhar e vírgula é centavo, como no Brasil. "Dia 12", "12/11" e "sexta" são os mais recentes que não passam de hoje. A categoria vem primeiro das regras que a família ensinou e, depois, de palavras-chave — só entre as do tipo do lançamento: `+1500 aluguel` é renda extra, e `1500 aluguel` é moradia. Os casos do dia a dia ficam em `casos.test.ts`, um por linha.
 
-Na tela, o campo fica fixo embaixo e já abre com o foco. Enquanto se digita, a prévia aparece em chips — valor, categoria, dia, conta e quem pagou — e cada um troca com um toque. Enter salva, o gasto entra na lista na hora e um "Desfazer" fica 5 segundos à vista. Quem corrige a categoria vê a pergunta "sempre que aparecer *seu zé*?": com o sim, nasce uma regra da família. Sem valor, o Enter abre o campo de valor em vez de chutar.
+Na tela, o campo fica fixo embaixo e já abre com o foco. Enquanto se digita, a prévia aparece em chips — valor, tipo, categoria, dia, conta e quem pagou (ou recebeu) — e cada um troca com um toque. O chip de tipo é o caminho da receita para quem não sabe do `+`: um toque troca gasto por receita, e a categoria vem junto. Enter salva, o gasto entra na lista na hora e um "Desfazer" fica 5 segundos à vista. Quem corrige a categoria vê a pergunta "sempre que aparecer *seu zé*?": com o sim, nasce uma regra da família. Sem valor, o Enter abre o campo de valor em vez de chutar.
 
 ## O mês na tela
 
-A tela inicial mostra o mês: o gasto total em destaque, os gastos por categoria e por pessoa, e a lista dia a dia ("Hoje", "Ontem", "Sábado, 21 de novembro"), cada dia com o seu total. As setas passam de mês em mês; o mês de hoje é o último, porque gasto não tem data no futuro.
+A tela inicial mostra o mês: o gasto total em destaque, o saldo, os gastos por categoria e por pessoa, e a lista dia a dia ("Hoje", "Ontem", "Sábado, 21 de novembro"), cada dia com o seu gasto. A receita aparece na lista com `+` e em verde. As setas passam de mês em mês; o mês de hoje é o último, porque gasto não tem data no futuro.
+
+- **O saldo é uma conta de recibo:** entrou, gastou e o que sobrou (ou faltou). É o realizado; o previsto — uma conta fixa ainda não paga, um salário que ainda não caiu — vem embaixo, à parte, com o quanto deve sobrar no fim do mês. Mês sem nenhuma receita não mostra saldo (seria só o gasto com o sinal trocado): no lugar, a tela ensina a lançar o que entrou.
 
 - **Nenhum total guardado.** Tudo sai do `resumir()` (`src/lib/resumo.ts`), na hora, a partir dos lançamentos do mês. Os testes sorteiam meses inteiros e conferem que dias, categorias e pessoas fecham com o total, centavo por centavo.
 - **Editar e excluir** sem confirmação: tocar num gasto abre uma folha com tudo o que dá para mudar, e o aviso depois de salvar ou excluir tem "Desfazer".
 - **Tempo real.** O que uma pessoa lança, a outra vê sem recarregar. Na família, pelo Supabase Realtime: inclusão e alteração chegam filtradas pela família, e o Realtime confere o RLS de quem ouve. Exclusão chega só com o id (é uma limitação do Realtime), então o aviso nunca traz dado: quem recebe busca o mês de novo, e o RLS decide o que volta. Na demo, o mesmo vale entre abas do navegador, pelo evento `storage`.
-- **O aceite:** no CI, um mês com mais lançamentos do que cabem numa resposta da API (1.000), com centavos quebrados, valores enormes, receitas e previstos, e o total do `resumir()` é conferido contra um `select sum(...)` direto no Postgres.
+- **O aceite:** no CI, um mês com mais lançamentos do que cabem numa resposta da API (1.000), com centavos quebrados, valores enormes, receitas e previstos, e o total e o saldo do `resumir()` — o realizado e o previsto — são conferidos contra um `select sum(...)` direto no Postgres.
 
 ## No celular, como app
 
@@ -167,7 +169,7 @@ Um segundo projeto na Vercel, apontando para o mesmo repositório:
 
 O schema vive em `supabase/migrations/` e só muda por migração. Tudo pertence a uma família, e o RLS só libera o que é da família de quem está logado. O que o RLS não cobre fica no próprio schema:
 
-- **Chaves estrangeiras compostas** impedem apontar para dado de outra família — uma FK simples passaria, porque FK ignora o RLS.
+- **Chaves estrangeiras compostas** impedem apontar para dado de outra família — uma FK simples passaria, porque FK ignora o RLS. A da categoria leva o tipo junto: receita só vai para categoria de receita, e uma categoria com lançamentos não troca de tipo por baixo deles.
 - **Privilégios de coluna** impedem mover um lançamento para outra família ou trocar o autor num `UPDATE`.
 - **Sem login, nada:** o papel `anon` não tem nem permissão de tabela.
 
