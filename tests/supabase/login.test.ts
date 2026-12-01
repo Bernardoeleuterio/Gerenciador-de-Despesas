@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { CATEGORIAS_PADRAO } from "@/lib/dados/categorias-padrao";
 import { RepositorioSupabase } from "@/lib/dados/supabase";
 import { motivoDaFalha } from "@/lib/supabase/entrada";
 import { criarFamilia } from "../../scripts/criar-familia.mjs";
@@ -112,6 +113,7 @@ describe.runIf(local)("login por convite (Supabase local)", () => {
     expect(await repo.familia()).toEqual({ id: familia, nome: "Família Seed" });
     expect(await repo.euMesmo()).toMatchObject({ apelido: "Dono", papel: "admin" });
     expect((await repo.contas()).map((conta) => conta.nome)).toEqual(["Dinheiro", "Pix / débito"]);
-    expect(await repo.categorias()).toHaveLength(12);
+    // As de despesa e as de receita, que o gatilho do banco cria junto
+    expect(await repo.categorias()).toHaveLength(CATEGORIAS_PADRAO.length);
   });
 });

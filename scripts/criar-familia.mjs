@@ -35,7 +35,7 @@ export async function criarFamilia(admin, dados) {
     throw new Error("Já existe uma família neste projeto: o seed só roda uma vez.");
   }
 
-  // As 12 categorias padrão nascem junto (gatilho do banco).
+  // As categorias padrão, de despesa e de receita, nascem junto (gatilho do banco).
   const familia = await admin.from("familias").insert({ nome }).select("id").single();
   if (familia.error) throw familia.error;
   const familiaId = familia.data.id;
