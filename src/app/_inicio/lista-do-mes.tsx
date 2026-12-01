@@ -84,7 +84,20 @@ export function ListaDoMes(props: {
                       {daCategoria?.icone ?? "📦"}
                     </span>
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate">{lancamento.descricao}</span>
+                      <span className="flex min-w-0 items-baseline gap-1.5">
+                        <span className="truncate">{lancamento.descricao}</span>
+                        {/* A parcela, como no extrato do cartão: "3/10", que não some quando a descrição é cortada */}
+                        {lancamento.parcela && (
+                          <>
+                            <span className="sr-only">
+                              , parcela {lancamento.parcela.numero} de {lancamento.parcela.total}
+                            </span>
+                            <span aria-hidden className="shrink-0 text-sm text-zinc-500 tabular-nums">
+                              {lancamento.parcela.numero}/{lancamento.parcela.total}
+                            </span>
+                          </>
+                        )}
+                      </span>
                       <span className="block truncate text-sm text-zinc-500">
                         {daCategoria?.nome ?? "Sem categoria"}
                       </span>

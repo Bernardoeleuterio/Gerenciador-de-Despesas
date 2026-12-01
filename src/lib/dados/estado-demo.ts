@@ -8,7 +8,9 @@ import type { Categoria, Conta, Convite, Familia, Lancamento, Membro, Recorrenci
 // pôr uma receita, e a família de exemplo ganhou o salário.
 // 3: as contas fixas (Etapa 10). A família de exemplo ganhou as dela, com os
 // previstos do mês.
-export const VERSAO_DEMO = 3;
+// 4: as parcelas (Etapa 11). Todo lançamento guardado diz se é parcela, e a
+// família de exemplo ganhou compras parceladas no cartão.
+export const VERSAO_DEMO = 4;
 
 export interface LancamentoGuardado extends Lancamento {
   /** Ordem de criação: desempata lançamentos do mesmo dia. */

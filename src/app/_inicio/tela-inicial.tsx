@@ -9,6 +9,7 @@ import { botaoDiscreto } from "@/componentes/estilos";
 import {
   obterRepositorio,
   restaurarDadosDeExemplo,
+  type AlteracaoDasParcelas,
   type AlteracaoLancamento,
   type Categoria,
   type Conta,
@@ -19,7 +20,8 @@ import {
   type Regra,
   type TipoLancamento,
 } from "@/lib/dados";
-import { comMaiuscula, nomeDoMes } from "@/lib/formato";
+import { dividirEmParcelas } from "@/lib/cartao";
+import { comMaiuscula, formatarReais, nomeDoMes } from "@/lib/formato";
 import { hojeEmSaoPaulo } from "@/lib/lancamento-rapido";
 import { mesAnterior, mesDe, mesSeguinte } from "@/lib/meses";
 import { MODO } from "@/lib/modo";
@@ -109,6 +111,20 @@ function comoNovo(lancamento: Lancamento): NovoLancamento {
     pagoPor: lancamento.pagoPor,
     status: lancamento.status,
   };
+}
+
+/** As parcelas que caem no mês na tela entram na lista; as outras moram nos meses delas. */
+function colocarVariasNaLista(lista: readonly Lancamento[], novos: Lancamento[], mes: string): Lancamento[] {
+  return novos.reduce<Lancamento[]>((atual, lancamento) => colocarNaLista(atual, lancamento, mes), [...lista]);
+}
+
+/** O que muda junto na compra inteira, de volta ao que a parcela era (o "desfazer"). */
+function comoEraACompra(original: Lancamento, mudancas: AlteracaoDasParcelas): AlteracaoDasParcelas {
+  const antes: AlteracaoDasParcelas = {};
+  for (const campo of ["descricao", "categoriaId", "contaId", "pagoPor"] as const) {
+    if (mudancas[campo] !== undefined) Object.assign(antes, { [campo]: original[campo] });
+  }
+  return antes;
 }
 
 /**
@@ -342,14 +358,65 @@ export function TelaInicial() {
     [mudarAqui],
   );
 
+  const desfazerCompra = useCallback(
+    async (parcelas: Lancamento[]) => {
+      try {
+        await (await obterRepositorio()).excluirParcelas(parcelas[0].parcela!.parcelamentoId);
+        const ids = new Set(parcelas.map((parcela) => parcela.id));
+        mudarAqui((dados) => ({ ...dados, lancamentos: dados.lancamentos.filter((l) => !ids.has(l.id)) }));
+        setAviso({ chave: `${parcelas[0].id}-desfeita`, texto: "Compra desfeita." });
+      } catch (erro) {
+        setAviso({ chave: `${parcelas[0].id}-erro`, texto: mensagemDoErro(erro) });
+      }
+    },
+    [mudarAqui],
+  );
+
+  const desfazerExclusaoDaCompra = useCallback(
+    async (excluidas: Lancamento[]) => {
+      try {
+        // Voltam as mesmas parcelas, numa compra nova (outros ids)
+        const devolvidas = await (await obterRepositorio()).criarParcelas(excluidas.map(comoNovo));
+        mudarAqui((dados) => ({ ...dados, lancamentos: colocarVariasNaLista(dados.lancamentos, devolvidas, dados.mes) }));
+        setAviso({ chave: `${devolvidas[0].id}-devolvida`, texto: "Exclusão desfeita." });
+      } catch (erro) {
+        setAviso({ chave: `${excluidas[0].id}-erro-${Date.now()}`, texto: mensagemDoErro(erro) });
+      }
+    },
+    [mudarAqui],
+  );
+
   const mesNaTela = estado.tipo === "pronto" ? estado.dados.mes : null;
 
   const salvar = useCallback(
-    async (novo: NovoLancamento) => {
-      const criado = await (await obterRepositorio()).criarLancamento(novo);
+    async (novo: NovoLancamento, parcelas: number) => {
       // A conta de sempre é a de onde sai o dinheiro: a de uma receita não conta
       const contaDeGasto = novo.tipo === "despesa" ? novo.contaId : null;
       if (contaDeGasto) guardarUltimaConta(contaDeGasto);
+
+      if (parcelas > 1) {
+        // A compra parcelada: uma parcela por mês, a primeira no dia da compra
+        const divididas = dividirEmParcelas(novo.valorCentavos, parcelas, novo.data);
+        const criadas = await (await obterRepositorio()).criarParcelas(
+          divididas.map((parcela) => ({ ...novo, valorCentavos: parcela.valorCentavos, data: parcela.data })),
+        );
+        mudarAqui((dados) => ({
+          ...dados,
+          contaPadraoId: contaDeGasto ?? dados.contaPadraoId,
+          lancamentos: colocarVariasNaLista(dados.lancamentos, criadas, dados.mes),
+        }));
+        setRecente(criadas[0].id);
+        const mes = mesDe(criadas[0].data);
+        const quanto = `${parcelas}x de ${formatarReais(divididas[parcelas - 1].valorCentavos)}`;
+        setAviso({
+          chave: criadas[0].id,
+          texto: mes === mesNaTela ? `Compra salva em ${quanto}.` : `Compra salva em ${quanto}, a partir de ${nomeDoMes(mes)}.`,
+          desfazer: () => void desfazerCompra(criadas),
+        });
+        return;
+      }
+
+      const criado = await (await obterRepositorio()).criarLancamento(novo);
       mudarAqui((dados) => ({
         ...dados,
         contaPadraoId: contaDeGasto ?? dados.contaPadraoId,
@@ -364,11 +431,55 @@ export function TelaInicial() {
         desfazer: () => void desfazerCriacao(criado),
       });
     },
-    [mudarAqui, mesNaTela, desfazerCriacao],
+    [mudarAqui, mesNaTela, desfazerCriacao, desfazerCompra],
+  );
+
+  const desfazerAlteracaoDaCompra = useCallback(
+    async (original: Lancamento, mudancas: AlteracaoLancamento, daCompra: AlteracaoDasParcelas) => {
+      try {
+        const repo = await obterRepositorio();
+        const parcelas = await repo.alterarParcelas(original.parcela!.parcelamentoId, comoEraACompra(original, daCompra));
+        const desfeito =
+          Object.keys(mudancas).length > 0 ? [await repo.alterarLancamento(original.id, comoEra(original, mudancas))] : [];
+        mudarAqui((dados) => ({
+          ...dados,
+          lancamentos: colocarVariasNaLista(dados.lancamentos, [...parcelas, ...desfeito], dados.mes),
+        }));
+        setRecente(original.id);
+        setAviso({ chave: `${original.id}-voltou-${Date.now()}`, texto: "Alteração desfeita." });
+      } catch (erro) {
+        setAviso({ chave: `${original.id}-erro-${Date.now()}`, texto: mensagemDoErro(erro) });
+      }
+    },
+    [mudarAqui],
+  );
+
+  /** A compra inteira: o que muda em todas as parcelas, e o que muda só nesta. */
+  const alterarCompra = useCallback(
+    async (original: Lancamento, mudancas: AlteracaoLancamento, daCompra: AlteracaoDasParcelas) => {
+      const repo = await obterRepositorio();
+      const parcelas = await repo.alterarParcelas(original.parcela!.parcelamentoId, daCompra);
+      const desta = Object.keys(mudancas).length > 0 ? [await repo.alterarLancamento(original.id, mudancas)] : [];
+      mudarAqui((dados) => ({
+        ...dados,
+        lancamentos: colocarVariasNaLista(dados.lancamentos, [...parcelas, ...desta], dados.mes),
+      }));
+      setEditando(null);
+      setRecente(original.id);
+      setAviso({
+        chave: `${original.id}-${Date.now()}`,
+        texto: `Alteração salva nas ${parcelas.length} parcelas.`,
+        desfazer: () => void desfazerAlteracaoDaCompra(original, mudancas, daCompra),
+      });
+    },
+    [mudarAqui, desfazerAlteracaoDaCompra],
   );
 
   const alterar = useCallback(
-    async (original: Lancamento, mudancas: AlteracaoLancamento) => {
+    async (original: Lancamento, mudancas: AlteracaoLancamento, daCompra?: AlteracaoDasParcelas) => {
+      if (original.parcela && daCompra && Object.keys(daCompra).length > 0) {
+        return alterarCompra(original, mudancas, daCompra);
+      }
       const alterado = await (await obterRepositorio()).alterarLancamento(original.id, mudancas);
       mudarAqui((dados) => ({ ...dados, lancamentos: colocarNaLista(dados.lancamentos, alterado, dados.mes) }));
       setEditando(null);
@@ -389,7 +500,7 @@ export function TelaInicial() {
         desfazer: () => void desfazerAlteracao(original, mudancas),
       });
     },
-    [mudarAqui, desfazerAlteracao],
+    [mudarAqui, desfazerAlteracao, alterarCompra],
   );
 
   const excluir = useCallback(
@@ -405,6 +516,22 @@ export function TelaInicial() {
       });
     },
     [mudarAqui, desfazerExclusao],
+  );
+
+  /** Exclui a compra parcelada inteira; o "Desfazer" devolve as parcelas. */
+  const excluirCompra = useCallback(
+    async (lancamento: Lancamento) => {
+      const excluidas = await (await obterRepositorio()).excluirParcelas(lancamento.parcela!.parcelamentoId);
+      const ids = new Set(excluidas.map((parcela) => parcela.id));
+      mudarAqui((dados) => ({ ...dados, lancamentos: dados.lancamentos.filter((l) => !ids.has(l.id)) }));
+      setEditando(null);
+      setAviso({
+        chave: `${lancamento.id}-compra-excluida`,
+        texto: `Compra excluída: saíram as ${excluidas.length} parcelas.`,
+        desfazer: () => void desfazerExclusaoDaCompra(excluidas),
+      });
+    },
+    [mudarAqui, desfazerExclusaoDaCompra],
   );
 
   const ensinar = useCallback(
@@ -487,17 +614,23 @@ export function TelaInicial() {
           </button>
         )}
         <div className="flex items-center justify-between gap-3">
-          <p className="truncate text-sm text-zinc-500">{dados.familia.nome}</p>
-          <nav className="-mr-3 flex shrink-0 items-center gap-1" aria-label="Menu">
-            <Link href="/contas-fixas" className={botaoDiscreto}>
-              Contas fixas
-            </Link>
-            <Link href="/membros" className={botaoDiscreto}>
-              Membros
-            </Link>
+          <p className="min-w-0 truncate text-sm text-zinc-500">{dados.familia.nome}</p>
+          <div className="-mr-3 shrink-0">
             <BotaoSair />
-          </nav>
+          </div>
         </div>
+        {/* Numa linha só dela: cabe no celular estreito e ainda tem lugar para as telas que vêm */}
+        <nav className="-mx-3 flex flex-wrap items-center gap-1" aria-label="Menu">
+          <Link href="/cartoes" className={botaoDiscreto}>
+            Cartões
+          </Link>
+          <Link href="/contas-fixas" className={botaoDiscreto}>
+            Contas fixas
+          </Link>
+          <Link href="/membros" className={botaoDiscreto}>
+            Membros
+          </Link>
+        </nav>
         <div className="flex items-center justify-between gap-2">
           <h1 aria-live="polite" className="text-2xl font-semibold tracking-tight">
             {comMaiuscula(nomeDoMes(dados.mes))}
@@ -589,8 +722,9 @@ export function TelaInicial() {
           categorias={dados.categorias}
           contas={dados.contas}
           regras={dados.regras}
-          onSalvar={(mudancas) => alterar(editando, mudancas)}
+          onSalvar={(mudancas, daCompra) => alterar(editando, mudancas, daCompra)}
           onExcluir={() => excluir(editando)}
+          onExcluirCompra={() => excluirCompra(editando)}
           onFechar={() => setEditando(null)}
         />
       )}

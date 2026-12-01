@@ -157,6 +157,21 @@ describe("schema", () => {
     ).rejects.toThrow(/check constraint/);
   });
 
+  it("numa compra parcelada, cada número de parcela aparece uma vez só", async () => {
+    const mercado = await categoria(FAMILIA_A, "Mercado");
+    const parcela = (numero: number) =>
+      db.query(
+        `insert into lancamentos (familia_id, tipo, valor_centavos, data, descricao, categoria_id,
+           parcelamento_id, parcela_num, parcela_total)
+         values ($1, 'despesa', 6000, current_date, 'geladeira', $2, '00000000-0000-4000-8000-0000000000aa', $3, 10)`,
+        [FAMILIA_A, mercado, numero],
+      );
+    await parcela(1);
+    await parcela(2);
+    await expect(parcela(2)).rejects.toThrow(/duplicate key|unique/);
+    await db.exec("delete from lancamentos where parcelamento_id = '00000000-0000-4000-8000-0000000000aa'");
+  });
+
   it("cartão exige fechamento e vencimento; conta comum não aceita esses dias", async () => {
     await expect(
       db.query("insert into contas (familia_id, nome, tipo) values ($1, 'Cartão', 'cartao')", [FAMILIA_A]),

@@ -117,6 +117,7 @@ test("o previsto aparece à parte, embaixo do realizado", async ({ page }) => {
         contaId: null,
         pagoPor: estado.euId,
         status: "previsto" as const,
+        parcela: null,
         sequencia: estado.proximaSequencia++,
       });
       estado.lancamentos.push(previsto("luz", "Contas da casa", 21_800), previsto("freela", "Renda extra", 42_000));

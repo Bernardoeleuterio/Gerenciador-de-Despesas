@@ -116,12 +116,27 @@ describe("montarPrevia", () => {
     expect(noCartao("+20 estorno nubank").novo).toMatchObject({ contaId: "nubank" });
   });
 
-  it("compra parcelada só salva se a pessoa aceitar à vista", () => {
-    expect(previa("600 geladeira 10x")).toMatchObject({ parcelas: 10, bloqueio: "parcelado" });
-    expect(previa("600 geladeira 10x", { aVista: true }).novo).toMatchObject({
-      valorCentavos: 60_000,
-      descricao: "geladeira",
+  it("'600 geladeira 10x': pronta para salvar em 10 parcelas, com o total da compra no valor", () => {
+    expect(previa("600 geladeira 10x")).toMatchObject({
+      parcelas: 10,
+      bloqueio: null,
+      novo: { tipo: "despesa", valorCentavos: 60_000, descricao: "geladeira" },
     });
+  });
+
+  it("o chip de parcelas vale mais que o texto: à vista, ou em outra quantidade", () => {
+    expect(previa("600 geladeira 10x", { parcelas: 1 })).toMatchObject({ parcelas: 1, novo: { valorCentavos: 60_000 } });
+    expect(previa("600 geladeira", { parcelas: 3 })).toMatchObject({ parcelas: 3, bloqueio: null });
+  });
+
+  it("receita não entra parcelada; de uma vez, entra", () => {
+    expect(previa("+600 venda 3x")).toMatchObject({ bloqueio: "receita-parcelada", novo: null });
+    expect(previa("+600 venda 3x", { parcelas: 1 }).novo).toMatchObject({ tipo: "receita", valorCentavos: 60_000 });
+  });
+
+  it("valor pequeno demais para as parcelas: cada uma precisa de pelo menos um centavo", () => {
+    expect(previa("0,05 chiclete 10x")).toMatchObject({ bloqueio: "parcela-sem-valor", novo: null });
+    expect(previa("0,10 chiclete 10x")).toMatchObject({ bloqueio: null });
   });
 
   it("nada casou: vai para 'Outros', marcado como chute", () => {

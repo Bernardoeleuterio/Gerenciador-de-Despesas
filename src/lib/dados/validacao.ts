@@ -1,8 +1,12 @@
 import { z } from "zod";
 import {
   ErroRepositorio,
+  type AlteracaoConta,
+  type AlteracaoDasParcelas,
   type AlteracaoLancamento,
   type AlteracaoRecorrencia,
+  type Conta,
+  type NovaConta,
   type NovaRecorrencia,
   type NovoConvite,
   type NovoLancamento,
@@ -32,6 +36,29 @@ const esquemaNovoLancamento = z.strictObject({
 });
 
 const esquemaAlteracaoLancamento = esquemaNovoLancamento.partial();
+
+// O que muda junto em todas as parcelas de uma compra
+const esquemaAlteracaoDasParcelas = esquemaNovoLancamento.pick({
+  descricao: true,
+  categoriaId: true,
+  contaId: true,
+  pagoPor: true,
+}).partial();
+
+/** De 2 a 48 parcelas, como o `check` do banco. */
+const esquemaParcelas = z.array(esquemaNovoLancamento).min(2).max(48);
+
+/** As regras de uma conta, as do banco: o cartão tem os dois dias; as outras, nenhum. */
+const dia = z.number().int().min(1).max(31).nullable().optional();
+const esquemaNovaConta = z.strictObject({
+  nome: z.string().trim().min(1).max(40),
+  tipo: z.enum(["conta", "cartao", "dinheiro"]),
+  donoId: z.uuid().nullable().optional(),
+  diaFechamento: dia,
+  diaVencimento: dia,
+});
+
+const esquemaAlteracaoConta = esquemaNovaConta.partial();
 
 /** As regras de uma conta fixa: as mesmas do lançamento, mais o dia do vencimento. */
 const esquemaNovaRecorrencia = z.strictObject({
@@ -87,6 +114,39 @@ export function validarAlteracaoLancamento(mudancas: AlteracaoLancamento): Alter
   return validar(esquemaAlteracaoLancamento, mudancas, "Alteração");
 }
 
+export function validarAlteracaoDasParcelas(mudancas: AlteracaoDasParcelas): AlteracaoDasParcelas {
+  return validar(esquemaAlteracaoDasParcelas, mudancas, "Alteração");
+}
+
+export function validarParcelas(parcelas: NovoLancamento[]): NovoLancamento[] {
+  return validar(esquemaParcelas, parcelas, "Parcelas");
+}
+
+export function validarNovaConta(nova: NovaConta): NovaConta {
+  const dados = validar(esquemaNovaConta, nova, "Conta");
+  conferirDiasDaConta(dados);
+  return dados;
+}
+
+/** Só os campos; os dias do cartão se conferem com a conta inteira (`conferirDiasDaConta`). */
+export function validarAlteracaoConta(mudancas: AlteracaoConta): AlteracaoConta {
+  return validar(esquemaAlteracaoConta, mudancas, "Alteração");
+}
+
+/** O `check` do banco: fechamento e vencimento são obrigatórios no cartão e proibidos no resto. */
+export function conferirDiasDaConta(conta: Pick<Conta, "tipo"> & Pick<NovaConta, "diaFechamento" | "diaVencimento">): void {
+  const temDias = conta.diaFechamento != null && conta.diaVencimento != null;
+  const semDias = conta.diaFechamento == null && conta.diaVencimento == null;
+  if (conta.tipo === "cartao" ? !temDias : !semDias) {
+    throw new ErroRepositorio(
+      "invalido",
+      conta.tipo === "cartao"
+        ? "O cartão precisa do dia em que a fatura fecha e do dia em que vence."
+        : "Só o cartão tem dia de fechamento e de vencimento.",
+    );
+  }
+}
+
 export function validarNovaRecorrencia(nova: NovaRecorrencia): NovaRecorrencia {
   return validar(esquemaNovaRecorrencia, nova, "Conta fixa");
 }
@@ -101,6 +161,12 @@ export function validarRegra(termo: string, categoriaId: string): { termo: strin
 
 export function validarNovoConvite(novo: NovoConvite): NovoConvite {
   return validar(esquemaNovoConvite, novo, "Convite");
+}
+
+/** Dois dias `AAAA-MM-DD`, o primeiro até o segundo: o período que se pede ao repositório. */
+export function validarPeriodo(inicio: string, fim: string): void {
+  validar(z.object({ inicio: z.iso.date(), fim: z.iso.date() }), { inicio, fim }, "Período");
+  if (inicio > fim) throw new ErroRepositorio("invalido", "Período inválido (o início vem depois do fim).");
 }
 
 /** Primeiro dia do mês e primeiro dia do mês seguinte (exclusivo), em `AAAA-MM-DD`. */

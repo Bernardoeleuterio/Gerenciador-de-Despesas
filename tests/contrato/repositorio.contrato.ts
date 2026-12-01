@@ -1,8 +1,9 @@
 import { beforeEach, expect, it } from "vitest";
 import { CATEGORIAS_PADRAO } from "@/lib/dados/categorias-padrao";
-import type { NovaRecorrencia, NovoLancamento, Repositorio } from "@/lib/dados/repositorio";
+import type { Lancamento, NovaRecorrencia, NovoLancamento, Repositorio } from "@/lib/dados/repositorio";
 import { hojeEmSaoPaulo } from "@/lib/lancamento-rapido/datas";
 import { mesDe } from "@/lib/meses";
+import { dividirEmParcelas } from "@/lib/cartao";
 import { vencimentoNoMes } from "@/lib/recorrencias";
 
 /** Um UUID que não é de nada nesta família. */
@@ -97,6 +98,7 @@ export function testarContrato(criar: () => Promise<Repositorio>) {
       contaId: null,
       pagoPor: eu.id,
       status: "pago",
+      parcela: null,
     });
   });
 
@@ -184,7 +186,8 @@ export function testarContrato(criar: () => Promise<Repositorio>) {
     const criado = await repo.criarLancamento({ ...base, contaId: conta.id, pagoPor: outraPessoa.id });
     await repo.excluirLancamento(criado.id);
 
-    const { id, ...dados } = criado;
+    const { id, parcela, ...dados } = criado;
+    expect(parcela).toBeNull();
     const devolvido = await repo.criarLancamento(dados);
     expect(devolvido).toEqual({ ...criado, id: expect.any(String) });
     expect(devolvido.id).not.toBe(id);
@@ -349,6 +352,7 @@ export function testarContrato(criar: () => Promise<Repositorio>) {
         contaId: conta.id,
         pagoPor: ana.id,
         status: "previsto",
+        parcela: null,
       },
     ]);
     expect(await repo.gerarPrevistos()).toBe(0);
@@ -455,5 +459,189 @@ export function testarContrato(criar: () => Promise<Repositorio>) {
       codigo: "nao_encontrado",
     });
     await expect(repo.excluirRecorrencia(id)).rejects.toMatchObject({ codigo: "nao_encontrado" });
+  });
+
+  // --- Parcelas -----------------------------------------------------------------
+
+  /** "600 geladeira 10x", comprada em 16/11: as dez parcelas que a tela manda criar. */
+  const geladeira = (quantas = 10, mudancas: Partial<NovoLancamento> = {}): NovoLancamento[] =>
+    dividirEmParcelas(60_000, quantas, "2026-11-16").map((parcela) => ({
+      ...base,
+      descricao: "geladeira",
+      valorCentavos: parcela.valorCentavos,
+      data: parcela.data,
+      ...mudancas,
+    }));
+
+  it("compra parcelada: as parcelas voltam na ordem, ligadas pela mesma compra, cada uma no seu mês", async () => {
+    const parcelas = await repo.criarParcelas(geladeira());
+    expect(parcelas.map((p) => p.parcela?.numero)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    expect(new Set(parcelas.map((p) => p.parcela?.parcelamentoId)).size).toBe(1);
+    expect(parcelas.every((p) => p.parcela?.total === 10 && p.status === "pago")).toBe(true);
+    expect(parcelas.map((p) => p.data)).toEqual(dividirEmParcelas(60_000, 10, "2026-11-16").map((p) => p.data));
+    // Cada mês tem só a sua parcela
+    expect(await repo.lancamentosDoMes("2026-11")).toEqual([parcelas[0]]);
+    expect(await repo.lancamentosDoMes("2027-03")).toEqual([parcelas[4]]);
+  });
+
+  it("de 2 a 48 parcelas; com uma parcela inválida, não entra nenhuma", async () => {
+    await expect(repo.criarParcelas(geladeira(1))).rejects.toMatchObject({ codigo: "invalido" });
+    await expect(repo.criarParcelas(geladeira(49))).rejects.toMatchObject({ codigo: "invalido" });
+    const comUmaRuim = geladeira(3);
+    comUmaRuim[2] = { ...comUmaRuim[2], categoriaId: ALHEIO };
+    await expect(repo.criarParcelas(comUmaRuim)).rejects.toMatchObject({ codigo: "invalido" });
+    expect(await repo.lancamentosEntre("2026-11-01", "2027-12-31")).toEqual([]);
+  });
+
+  it("mudar a compra inteira muda todas as parcelas, e só elas", async () => {
+    const lazer = (await repo.categorias()).find((categoria) => categoria.nome === "Lazer")!;
+    const conta = (await repo.contas())[0];
+    const avulso = await repo.criarLancamento(base);
+    const parcelas = await repo.criarParcelas(geladeira(3));
+    const compra = parcelas[0].parcela!.parcelamentoId;
+
+    const mudadas = await repo.alterarParcelas(compra, { descricao: "tv", categoriaId: lazer.id, contaId: conta.id });
+    expect(mudadas).toEqual(
+      parcelas.map((parcela) => ({ ...parcela, descricao: "tv", categoriaId: lazer.id, contaId: conta.id })),
+    );
+    expect(await repo.lancamentosEntre("2026-11-01", "2027-01-31")).toEqual([mudadas[2], mudadas[1], mudadas[0], avulso]);
+  });
+
+  it("a compra inteira segue as regras de sempre: categoria de receita, não", async () => {
+    const salario = (await repo.categorias()).find((categoria) => categoria.nome === "Salário")!;
+    const parcelas = await repo.criarParcelas(geladeira(2));
+    await expect(
+      repo.alterarParcelas(parcelas[0].parcela!.parcelamentoId, { categoriaId: salario.id }),
+    ).rejects.toMatchObject({ codigo: "invalido" });
+    expect(await repo.lancamentosEntre("2026-11-01", "2026-12-31")).toEqual([parcelas[1], parcelas[0]]);
+  });
+
+  it("uma parcela sozinha muda e sai sem mexer nas outras", async () => {
+    const parcelas = await repo.criarParcelas(geladeira(3));
+    const terceira = await repo.alterarLancamento(parcelas[2].id, { valorCentavos: 21_000 });
+    expect(terceira).toEqual({ ...parcelas[2], valorCentavos: 21_000 });
+    await repo.excluirLancamento(parcelas[1].id);
+    expect(await repo.lancamentosEntre("2026-11-01", "2027-01-31")).toEqual([terceira, parcelas[0]]);
+  });
+
+  it("excluir a compra inteira tira todas as parcelas e devolve o que saiu, para o desfazer", async () => {
+    const avulso = await repo.criarLancamento(base);
+    const parcelas = await repo.criarParcelas(geladeira(4));
+    const excluidas = await repo.excluirParcelas(parcelas[0].parcela!.parcelamentoId);
+    expect(excluidas).toEqual(parcelas);
+    expect(await repo.lancamentosEntre("2026-11-01", "2027-12-31")).toEqual([avulso]);
+
+    // Desfazer: as mesmas parcelas voltam, numa compra nova
+    const comoNova = (l: Lancamento): NovoLancamento => ({
+      tipo: l.tipo,
+      valorCentavos: l.valorCentavos,
+      data: l.data,
+      descricao: l.descricao,
+      categoriaId: l.categoriaId,
+      contaId: l.contaId,
+      pagoPor: l.pagoPor,
+      status: l.status,
+    });
+    const devolvidas = await repo.criarParcelas(excluidas.map(comoNova));
+    const semIds = (l: Lancamento) => ({ ...comoNova(l), numero: l.parcela?.numero, total: l.parcela?.total });
+    expect(devolvidas.map(semIds)).toEqual(parcelas.map(semIds));
+    expect(devolvidas[0].parcela?.parcelamentoId).not.toBe(parcelas[0].parcela?.parcelamentoId);
+  });
+
+  it.each([
+    ["que não existe", ALHEIO],
+    ["que nem é um id", "nao-e-um-id"],
+  ])("mudar ou excluir uma compra parcelada %s dá nao_encontrado", async (_, id) => {
+    await expect(repo.alterarParcelas(id, { descricao: "tv" })).rejects.toMatchObject({ codigo: "nao_encontrado" });
+    await expect(repo.excluirParcelas(id)).rejects.toMatchObject({ codigo: "nao_encontrado" });
+  });
+
+  it("lançamentos entre dois dias: os dois inclusive, do mais recente para o mais antigo", async () => {
+    const dia = (data: string) => repo.criarLancamento({ ...base, data, descricao: data });
+    const [antes, primeiro, meio, ultimo, depois] = [
+      await dia("2026-10-31"),
+      await dia("2026-11-01"),
+      await dia("2026-11-15"),
+      await dia("2026-12-02"),
+      await dia("2026-12-03"),
+    ];
+    expect(await repo.lancamentosEntre("2026-11-01", "2026-12-02")).toEqual([ultimo, meio, primeiro]);
+    expect(await repo.lancamentosEntre("2026-10-31", "2026-10-31")).toEqual([antes]);
+    expect(await repo.lancamentosEntre("2026-12-03", "2027-01-31")).toEqual([depois]);
+    await expect(repo.lancamentosEntre("2026-12-02", "2026-11-01")).rejects.toMatchObject({ codigo: "invalido" });
+    await expect(repo.lancamentosEntre("2026-11-31", "2026-12-01")).rejects.toMatchObject({ codigo: "invalido" });
+  });
+
+  // --- Contas e cartões ---------------------------------------------------------
+
+  it("cria o cartão com o dia de fechamento e o de vencimento; ele entra nas contas, por nome", async () => {
+    const eu = await repo.euMesmo();
+    const cartao = await repo.criarConta({
+      nome: " Nubank ",
+      tipo: "cartao",
+      donoId: eu.id,
+      diaFechamento: 3,
+      diaVencimento: 10,
+    });
+    expect(cartao).toEqual({
+      id: expect.any(String),
+      nome: "Nubank",
+      tipo: "cartao",
+      donoId: eu.id,
+      diaFechamento: 3,
+      diaVencimento: 10,
+    });
+    const contas = await repo.contas();
+    expect(contas).toContainEqual(cartao);
+    expect(contas.map((conta) => conta.nome)).toEqual(
+      [...contas.map((conta) => conta.nome)].sort((a, b) => a.localeCompare(b, "pt-BR")),
+    );
+  });
+
+  it("cartão sem os dois dias, conta comum com dias, nome repetido ou dono de fora: recusa", async () => {
+    const existente = (await repo.contas())[0];
+    const recusa = { codigo: "invalido" };
+    await expect(repo.criarConta({ nome: "Nubank", tipo: "cartao", diaFechamento: 3 })).rejects.toMatchObject(recusa);
+    await expect(
+      repo.criarConta({ nome: "Itaú", tipo: "conta", diaFechamento: 3, diaVencimento: 10 }),
+    ).rejects.toMatchObject(recusa);
+    await expect(repo.criarConta({ nome: existente.nome, tipo: "dinheiro" })).rejects.toMatchObject(recusa);
+    await expect(
+      repo.criarConta({ nome: "Nubank", tipo: "cartao", diaFechamento: 3, diaVencimento: 32 }),
+    ).rejects.toMatchObject(recusa);
+    await expect(
+      repo.criarConta({ nome: "Nubank", tipo: "cartao", diaFechamento: 3, diaVencimento: 10, donoId: ALHEIO }),
+    ).rejects.toMatchObject(recusa);
+  });
+
+  it("muda o cartão; virar conta comum só tirando os dias", async () => {
+    const cartao = await repo.criarConta({ nome: "Nubank", tipo: "cartao", diaFechamento: 3, diaVencimento: 10 });
+    expect(await repo.alterarConta(cartao.id, { nome: "Roxinho", diaVencimento: 12 })).toEqual({
+      ...cartao,
+      nome: "Roxinho",
+      diaVencimento: 12,
+    });
+    await expect(repo.alterarConta(cartao.id, { tipo: "conta" })).rejects.toMatchObject({ codigo: "invalido" });
+    expect(
+      await repo.alterarConta(cartao.id, { tipo: "conta", diaFechamento: null, diaVencimento: null }),
+    ).toMatchObject({ tipo: "conta", diaFechamento: null, diaVencimento: null });
+  });
+
+  it("excluir a conta deixa os lançamentos e as contas fixas dela, sem conta", async () => {
+    const cartao = await repo.criarConta({ nome: "Nubank", tipo: "cartao", diaFechamento: 3, diaVencimento: 10 });
+    const gasto = await repo.criarLancamento({ ...base, contaId: cartao.id });
+    const fixa = await repo.criarRecorrencia(await luz({ contaId: cartao.id }));
+    await repo.excluirConta(cartao.id);
+    expect((await repo.contas()).map((conta) => conta.id)).not.toContain(cartao.id);
+    expect(await repo.lancamentosDoMes("2026-11")).toEqual([{ ...gasto, contaId: null }]);
+    expect(await repo.recorrencias()).toEqual([{ ...fixa, contaId: null }]);
+  });
+
+  it.each([
+    ["que não existe", ALHEIO],
+    ["que nem é um id", "nao-e-um-id"],
+  ])("mudar ou excluir conta %s dá nao_encontrado", async (_, id) => {
+    await expect(repo.alterarConta(id, { nome: "X" })).rejects.toMatchObject({ codigo: "nao_encontrado" });
+    await expect(repo.excluirConta(id)).rejects.toMatchObject({ codigo: "nao_encontrado" });
   });
 }

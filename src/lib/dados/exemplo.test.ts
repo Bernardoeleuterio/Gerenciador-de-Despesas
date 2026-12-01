@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { faturaDoMes, ehCartao, mesDaFatura } from "@/lib/cartao";
 import { diaDaSemana } from "@/lib/lancamento-rapido/datas";
 import { interpretar } from "@/lib/lancamento-rapido/interpretar";
-import { mesDe } from "@/lib/meses";
+import { mesDe, mesSeguinte } from "@/lib/meses";
 import { resumir } from "@/lib/resumo";
 import { RepositorioDemo, type Armazenamento } from "./demo";
 import type { EstadoDemo } from "./estado-demo";
@@ -48,15 +49,18 @@ describe("família de exemplo", () => {
   });
 
   it(`${MESES_DO_EXEMPLO} meses: o de hoje, até hoje, e os cinco anteriores`, () => {
-    const meses = [...new Set(exemplo.lancamentos.map((lancamento) => mesDe(lancamento.data)))].sort();
-    expect(meses).toEqual(MESES);
-    expect(exemplo.lancamentos.every((lancamento) => lancamento.data <= HOJE)).toBe(true);
+    const jaAconteceu = exemplo.lancamentos.filter((lancamento) => lancamento.data <= HOJE);
+    expect([...new Set(jaAconteceu.map((lancamento) => mesDe(lancamento.data)))].sort()).toEqual(MESES);
+    // Depois de hoje, só o que é para vir: a conta fixa prevista e a parcela que ainda vai cair
+    const depois = exemplo.lancamentos.filter((lancamento) => lancamento.data > HOJE);
+    expect(depois.length).toBeGreaterThan(0);
+    expect(depois.every((lancamento) => lancamento.status === "previsto" || lancamento.parcela !== null)).toBe(true);
   });
 
   it("tudo passaria pela validação e aponta para o que existe na família", () => {
     const contas = new Set(exemplo.contas.map((conta) => conta.id));
     const membros = new Set(exemplo.membros.map((membro) => membro.id));
-    for (const { id, sequencia, recorrenciaId, ...lancamento } of exemplo.lancamentos) {
+    for (const { id, sequencia, recorrenciaId, parcela, ...lancamento } of exemplo.lancamentos) {
       expect(() => validarNovoLancamento(lancamento)).not.toThrow();
       expect(categoria.has(lancamento.categoriaId)).toBe(true);
       // Receita em categoria de receita, gasto em categoria de despesa (a FK do banco)
@@ -66,6 +70,9 @@ describe("família de exemplo", () => {
       expect(recorrenciaId === null || exemplo.recorrencias.some((r) => r.id === recorrenciaId)).toBe(true);
       expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
       expect(sequencia).toBeGreaterThan(0);
+      // Parcela, só com as três partes que o banco exige: de 2 a 48, e a parcela dentro delas
+      expect(parcela === null || (parcela.total >= 2 && parcela.total <= 48 && parcela.numero >= 1)).toBe(true);
+      expect(parcela === null || parcela.numero <= parcela.total).toBe(true);
     }
     expect(new Set(exemplo.lancamentos.map((l) => l.id)).size).toBe(exemplo.lancamentos.length);
     expect(exemplo.proximaSequencia).toBe(exemplo.lancamentos.length + 1);
@@ -141,6 +148,51 @@ describe("família de exemplo: parece de verdade", () => {
   });
 });
 
+describe("família de exemplo: as compras parceladas", () => {
+  const compras = Map.groupBy(
+    exemplo.lancamentos.filter((l) => l.parcela !== null),
+    (l) => l.parcela!.parcelamentoId,
+  );
+
+  it("tem compra parcelada, e cada uma é como o app faria: no cartão, uma parcela por mês, seguidas", () => {
+    expect(compras.size).toBeGreaterThan(0);
+    const cartao = exemplo.contas.find(ehCartao)!;
+    for (const parcelas of compras.values()) {
+      parcelas.sort((a, b) => a.parcela!.numero - b.parcela!.numero);
+      expect(parcelas.every((p) => p.contaId === cartao.id && p.descricao === parcelas[0].descricao)).toBe(true);
+      // Sem buraco: da primeira que caiu nestes meses até a última, todas
+      const numeros = parcelas.map((p) => p.parcela!.numero);
+      expect(numeros.at(-1)).toBe(parcelas[0].parcela!.total);
+      expect(numeros).toEqual(numeros.map((_, i) => numeros[0] + i));
+      for (let i = 1; i < parcelas.length; i++) {
+        expect(mesDe(parcelas[i].data)).toBe(mesSeguinte(mesDe(parcelas[i - 1].data)));
+        // Só a primeira parcela pode levar os centavos que sobram
+        expect(parcelas[i].valorCentavos).toBe(parcelas.at(-1)!.valorCentavos);
+      }
+    }
+  });
+
+  it("parcelas que ainda vêm passam de hoje; e o mês de uma compra antiga sai igual em qualquer dia", () => {
+    expect(exemplo.lancamentos.some((l) => l.parcela !== null && l.data > HOJE)).toBe(true);
+    const umMesDepois = familiaDeExemplo("2026-12-15");
+    const parcelasDe = (estado: EstadoDemo, mes: string) => doMes(estado, mes).filter((l) => l.parcela !== null);
+    expect(parcelasDe(umMesDepois, "2026-10").map((l) => l.id)).toEqual(parcelasDe(exemplo, "2026-10").map((l) => l.id));
+  });
+
+  it("a fatura do cartão de cada mês soma as compras do período, e cada compra cai na fatura certa", () => {
+    const cartao = exemplo.contas.find(ehCartao)!;
+    for (const mes of ["2026-08", "2026-09", "2026-10", "2026-11"]) {
+      const fatura = faturaDoMes(cartao, mes, exemplo.lancamentos);
+      expect(fatura.totalCentavos).toBeGreaterThan(0);
+      expect(fatura.lancamentos.every((l) => mesDaFatura(cartao, l.data) === mes)).toBe(true);
+      const doCartaoNoMes = exemplo.lancamentos.filter(
+        (l) => l.contaId === cartao.id && l.status === "pago" && mesDaFatura(cartao, l.data) === mes,
+      );
+      expect(fatura.lancamentos).toHaveLength(doCartaoNoMes.length);
+    }
+  });
+});
+
 describe("família de exemplo: as contas fixas", () => {
   const DIA_8 = "2026-12-08";
   const dezembro = familiaDeExemplo(DIA_8);
@@ -161,8 +213,10 @@ describe("família de exemplo: as contas fixas", () => {
     // A luz prevista é a esperada; a paga em novembro foi a de verdade
     const conta = (estado: EstadoDemo, descricao: string) => estado.recorrencias.find((r) => r.descricao === descricao)!;
     expect(previstos.find((l) => l.descricao === "luz")!.valorCentavos).toBe(conta(dezembro, "luz").valorCentavos);
-    // E só conta fixa passa de hoje
-    expect(deDezembro.filter((l) => l.data > DIA_8).every((l) => l.status === "previsto")).toBe(true);
+    // E depois de hoje só há conta fixa prevista e parcela que ainda vai cair
+    expect(deDezembro.filter((l) => l.data > DIA_8).every((l) => l.status === "previsto" || l.parcela !== null)).toBe(
+      true,
+    );
   });
 
   it("a que já venceu está paga, ligada à conta fixa; nos meses de antes, todas", () => {
@@ -181,8 +235,10 @@ describe("família de exemplo: as contas fixas", () => {
 
     hoje = "2027-01-03";
     expect(await repo.gerarPrevistos()).toBe(12);
+    // Em janeiro, por enquanto, só as contas fixas previstas e as parcelas que caem nele
     const janeiro = await repo.lancamentosDoMes("2027-01");
-    expect(janeiro.every((l) => l.status === "previsto")).toBe(true);
+    expect(janeiro.every((l) => l.status === "previsto" || l.parcela !== null)).toBe(true);
+    expect(janeiro.filter((l) => l.status === "previsto")).toHaveLength(12);
     expect(janeiro.find((l) => l.descricao === "aluguel")).toMatchObject({ data: "2027-01-10", valorCentavos: 180_000 });
     expect(await repo.gerarPrevistos()).toBe(0);
   });

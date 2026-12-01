@@ -16,6 +16,7 @@ function lancamento(dados: Partial<Lancamento>): Lancamento {
     contaId: null,
     pagoPor: "ana",
     status: "pago",
+    parcela: null,
     ...dados,
   };
 }

@@ -34,9 +34,31 @@ export interface Conta {
   id: string;
   nome: string;
   tipo: TipoConta;
+  /** Quem usa a conta ou carrega o cartão; nulo é "da casa". */
   donoId: string | null;
+  /** Só no cartão: o dia em que a fatura fecha e o dia em que vence. */
   diaFechamento: number | null;
   diaVencimento: number | null;
+}
+
+export interface NovaConta {
+  nome: string;
+  tipo: TipoConta;
+  donoId?: string | null;
+  /** Obrigatórios no cartão; nas outras contas, não existem. */
+  diaFechamento?: number | null;
+  diaVencimento?: number | null;
+}
+
+export type AlteracaoConta = Partial<NovaConta>;
+
+/** A parcela de uma compra parcelada: "3 de 10". */
+export interface Parcela {
+  /** O mesmo em todas as parcelas da compra. */
+  parcelamentoId: string;
+  numero: number;
+  /** Quantas parcelas a compra tem. */
+  total: number;
 }
 
 export interface Lancamento {
@@ -53,6 +75,8 @@ export interface Lancamento {
   pagoPor: string | null;
   /** "previsto": uma conta fixa que ainda não foi paga (fica fora do gasto e do saldo). */
   status: StatusLancamento;
+  /** Numa compra parcelada, qual parcela é esta; no resto, nulo. */
+  parcela: Parcela | null;
 }
 
 export interface NovoLancamento {
@@ -69,6 +93,9 @@ export interface NovoLancamento {
 }
 
 export type AlteracaoLancamento = Partial<NovoLancamento>;
+
+/** O que muda junto em todas as parcelas de uma compra. O valor e o dia são de cada parcela. */
+export type AlteracaoDasParcelas = Pick<AlteracaoLancamento, "descricao" | "categoriaId" | "contaId" | "pagoPor">;
 
 /**
  * Uma conta fixa: o que se repete todo mês (aluguel, luz, uma assinatura, o
@@ -135,11 +162,27 @@ export interface Repositorio {
   categorias(): Promise<Categoria[]>;
   /** Ordem alfabética por nome. */
   contas(): Promise<Conta[]>;
+  /** Só o que faz sentido para a conta: o cartão com os dois dias; as outras, sem. */
+  criarConta(nova: NovaConta): Promise<Conta>;
+  alterarConta(id: string, mudancas: AlteracaoConta): Promise<Conta>;
+  /** Os lançamentos e as contas fixas da conta ficam, sem conta. */
+  excluirConta(id: string): Promise<void>;
   /** `mes` no formato `AAAA-MM`; do lançamento mais recente para o mais antigo. */
   lancamentosDoMes(mes: string): Promise<Lancamento[]>;
+  /** Do dia `inicio` ao dia `fim` (`AAAA-MM-DD`), os dois inclusive; do mais recente para o mais antigo. */
+  lancamentosEntre(inicio: string, fim: string): Promise<Lancamento[]>;
   criarLancamento(novo: NovoLancamento): Promise<Lancamento>;
   alterarLancamento(id: string, mudancas: AlteracaoLancamento): Promise<Lancamento>;
   excluirLancamento(id: string): Promise<void>;
+  /**
+   * Uma compra parcelada: as parcelas na ordem (a primeira é a parcela 1), de
+   * 2 a 48. Todas ganham o mesmo parcelamento; volta na mesma ordem.
+   */
+  criarParcelas(parcelas: NovoLancamento[]): Promise<Lancamento[]>;
+  /** Muda a descrição, a categoria, a conta ou quem pagou em todas as parcelas da compra. */
+  alterarParcelas(parcelamentoId: string, mudancas: AlteracaoDasParcelas): Promise<Lancamento[]>;
+  /** Exclui a compra inteira e devolve as parcelas que saíram, na ordem (para o "desfazer"). */
+  excluirParcelas(parcelamentoId: string): Promise<Lancamento[]>;
   /** Convites pendentes, por apelido. Só o admin vê; para os outros, lista vazia. */
   convites(): Promise<Convite[]>;
   /** Só o admin. Se a pessoa já tem conta com esse e-mail, entra na hora. */

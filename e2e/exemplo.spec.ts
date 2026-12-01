@@ -76,6 +76,34 @@ test("todo mês tem o salário do dia 5, e o saldo fecha com a conta: entrou −
   expect(faltou.length).toBeLessThan(meses.length);
 });
 
+test("Cartões: a fatura de cada mês é a soma das compras dela, e as parcelas seguem para os meses que vêm", async ({
+  page,
+}) => {
+  await abrir(page);
+  await page.getByRole("link", { name: "Cartões" }).click();
+  await expect(page.getByRole("heading", { level: 2, name: "Faturas de novembro de 2026" })).toBeVisible();
+  const cartao = page.getByRole("region", { name: "Cartão de crédito" });
+  // Fecha dia 3 e vence dia 10: em 28/11, a de novembro já venceu
+  await expect(cartao).toContainText("Venceu em 10/11.");
+  await expect(cartao).toContainText("Compras de 3/10 a 2/11.");
+
+  for (const mes of ["novembro", "dezembro", "janeiro"]) {
+    await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+    const total = centavos(await cartao.getByText(/^R\$/).first().innerText());
+    const itens = await cartao.getByRole("listitem").allInnerTexts();
+    const soma = itens.reduce((acumulado, item) => {
+      const valor = /(−\s?)?R\$\s?([\d.]+,\d{2})\s*$/.exec(item.trim())!;
+      return acumulado + (valor[1] ? -1 : 1) * centavos(valor[2]);
+    }, 0);
+    expect(soma, mes).toBe(total);
+    expect(total, mes).toBeGreaterThan(0);
+    await page.getByRole("button", { name: "Próximo mês" }).click();
+  }
+  // A fatura de fevereiro de 2027 ainda tem parcelas de compras feitas antes de hoje
+  await expect(page.getByRole("heading", { level: 2, name: "Faturas de fevereiro de 2027" })).toBeVisible();
+  await expect(cartao.getByRole("listitem").filter({ hasText: /\d+\/\d+/ }).first()).toBeVisible();
+});
+
 test("Restaurar dados de exemplo volta tudo ao começo; Desfazer devolve o que se fez", async ({ page }) => {
   await abrir(page);
   const doExemplo = await totalDoMes(page);

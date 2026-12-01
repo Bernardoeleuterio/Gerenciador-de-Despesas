@@ -6,7 +6,16 @@ import { mensagemDoErro } from "@/componentes/erros";
 import { botaoDiscreto, botaoPerigo, botaoPrincipal, campo } from "@/componentes/estilos";
 import { Folha } from "@/componentes/folha";
 import { SeletorDeTipo } from "@/componentes/seletor-de-tipo";
-import type { AlteracaoLancamento, Categoria, Conta, Lancamento, Membro, Regra, TipoLancamento } from "@/lib/dados";
+import type {
+  AlteracaoDasParcelas,
+  AlteracaoLancamento,
+  Categoria,
+  Conta,
+  Lancamento,
+  Membro,
+  Regra,
+  TipoLancamento,
+} from "@/lib/dados";
 import { valorNoCampo } from "@/lib/formato";
 import { categoriaDaDescricao } from "@/lib/lancamento-rapido/previa";
 import { lerValorDigitado } from "@/lib/lancamento-rapido/valor";
@@ -15,6 +24,21 @@ import { oQueMudou } from "./lista";
 
 type CampoComErro = "valor" | "descricao" | "data";
 
+/** Numa parcela, o que pode mudar junto na compra inteira; o valor e o dia são de cada uma. */
+const DA_COMPRA = ["descricao", "categoriaId", "contaId", "pagoPor"] as const;
+
+/** Separa o que vai para a compra inteira do que fica só nesta parcela. */
+function separarDaCompra(mudancas: AlteracaoLancamento): { desta: AlteracaoLancamento; daCompra: AlteracaoDasParcelas } {
+  const desta: AlteracaoLancamento = { ...mudancas };
+  const daCompra: AlteracaoDasParcelas = {};
+  for (const campo of DA_COMPRA) {
+    if (mudancas[campo] === undefined) continue;
+    Object.assign(daCompra, { [campo]: mudancas[campo] });
+    delete desta[campo];
+  }
+  return { desta, daCompra };
+}
+
 /**
  * A edição de um gasto ou de uma receita, numa folha que sobe de baixo. Salvar
  * e excluir não pedem confirmação: o aviso que aparece depois tem "Desfazer".
@@ -22,6 +46,10 @@ type CampoComErro = "valor" | "descricao" | "data";
  * Num previsto (a conta fixa do mês), a folha é a de pagar: o valor vem o
  * esperado, para conferir com o da conta, o dia é o de hoje, e o botão marca
  * como paga.
+ *
+ * Numa parcela, a descrição, a categoria, a conta e quem pagou mudam nas
+ * parcelas todas (dá para desmarcar); o valor e o dia, só nesta. E dá para
+ * excluir só a parcela ou a compra inteira.
  */
 export function EditarLancamento(props: {
   lancamento: Lancamento;
@@ -31,12 +59,16 @@ export function EditarLancamento(props: {
   categorias: Categoria[];
   contas: Conta[];
   regras: Regra[];
-  onSalvar: (mudancas: AlteracaoLancamento) => Promise<void>;
+  /** `daCompra`: numa parcela, o que muda em todas as parcelas da compra. */
+  onSalvar: (mudancas: AlteracaoLancamento, daCompra?: AlteracaoDasParcelas) => Promise<void>;
   onExcluir: () => Promise<void>;
+  onExcluirCompra: () => Promise<void>;
   onFechar: () => void;
 }) {
-  const { lancamento, hoje, eu, membros, categorias, contas, regras, onSalvar, onExcluir, onFechar } = props;
+  const { lancamento, hoje, eu, membros, categorias, contas, regras, onSalvar, onExcluir, onExcluirCompra, onFechar } =
+    props;
   const previsto = lancamento.status === "previsto";
+  const { parcela } = lancamento;
   const id = useId();
   const campoValor = useRef<HTMLInputElement>(null);
   const campoDescricao = useRef<HTMLInputElement>(null);
@@ -52,6 +84,8 @@ export function EditarLancamento(props: {
   const [pagoPor, setPagoPor] = useState(lancamento.pagoPor ?? (previsto ? eu.id : ""));
   const [erro, setErro] = useState<{ campo: CampoComErro | null; texto: string } | null>(null);
   const [ocupado, setOcupado] = useState(false);
+  // Numa parcela, mudar a descrição ou a categoria quase sempre vale para a compra inteira
+  const [naCompraToda, setNaCompraToda] = useState(true);
 
   // Gasto só vai para categoria de despesa, e receita para de receita
   const opcoes = categorias.filter((item) => item.tipo === tipo);
@@ -104,6 +138,10 @@ export function EditarLancamento(props: {
       status: "pago",
     });
     if (Object.keys(mudancas).length === 0) return onFechar();
+    if (parcela && naCompraToda) {
+      const { desta, daCompra } = separarDaCompra(mudancas);
+      return void executar(() => onSalvar(desta, daCompra));
+    }
     void executar(() => onSalvar(mudancas));
   }
 
@@ -113,9 +151,11 @@ export function EditarLancamento(props: {
     ? receita
       ? "Receita a receber"
       : "Conta a pagar"
-    : receita
-      ? "Editar receita"
-      : "Editar gasto";
+    : parcela
+      ? "Editar parcela"
+      : receita
+        ? "Editar receita"
+        : "Editar gasto";
 
   return (
     <Folha tituloId={`${id}-titulo`} ocupado={ocupado} onFechar={onFechar}>
@@ -137,6 +177,11 @@ export function EditarLancamento(props: {
           <p className="-mt-2 text-sm text-zinc-600 dark:text-zinc-400">
             {quandoVence(lancamento, hoje).texto}.{" "}
             {receita ? "Confira o valor que entrou." : "Confira o valor com o da conta antes de marcar como paga."}
+          </p>
+        ) : parcela ? (
+          // Parcela é sempre gasto: não tem o seletor de tipo
+          <p className="-mt-2 text-sm text-zinc-600 dark:text-zinc-400">
+            Parcela {parcela.numero} de {parcela.total} de uma compra parcelada.
           </p>
         ) : (
           <SeletorDeTipo tipo={tipo} onTrocar={trocarTipo} />
@@ -223,6 +268,23 @@ export function EditarLancamento(props: {
           </Campo>
         </div>
 
+        {parcela && (
+          <label className="flex items-start gap-3 text-sm">
+            <input
+              type="checkbox"
+              className="mt-0.5 size-4 shrink-0 accent-zinc-900 dark:accent-zinc-100"
+              checked={naCompraToda}
+              onChange={(evento) => setNaCompraToda(evento.target.checked)}
+            />
+            <span>
+              Mudar também nas outras {parcela.total - 1} parcelas
+              <span className="block text-xs text-zinc-500">
+                A descrição, a categoria, a conta e quem pagou. O valor e o dia são só desta parcela.
+              </span>
+            </span>
+          </label>
+        )}
+
         {erro && (
           <p id={`${id}-erro`} role="alert" className="text-sm text-red-700 dark:text-red-400">
             {erro.texto}
@@ -236,12 +298,22 @@ export function EditarLancamento(props: {
             disabled={ocupado}
             onClick={() => void executar(onExcluir)}
           >
-            Excluir
+            {parcela ? "Excluir parcela" : "Excluir"}
           </button>
           <button type="submit" className={botaoPrincipal} disabled={ocupado}>
             {previsto ? (receita ? "Marcar como recebida" : "Marcar como paga") : "Salvar"}
           </button>
         </div>
+        {parcela && (
+          <button
+            type="button"
+            className={`${botaoPerigo} -mt-2 -ml-3 self-start`}
+            disabled={ocupado}
+            onClick={() => void executar(onExcluirCompra)}
+          >
+            Excluir a compra inteira ({parcela.total} parcelas)
+          </button>
+        )}
       </form>
     </Folha>
   );

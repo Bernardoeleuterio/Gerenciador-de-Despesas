@@ -31,7 +31,8 @@ export const PALAVRAS_CHAVE: Record<Exclude<NomeDaCategoria, "Outros">, readonly
   ],
   Moradia: [
     "aluguel", "condomínio", "iptu", "manutenção", "reforma", "material de construção",
-    "encanador", "eletricista", "diarista", "faxina",
+    "encanador", "eletricista", "diarista", "faxina", "geladeira", "fogão", "máquina de lavar",
+    "sofá", "colchão", "móveis",
   ],
   "Contas da casa": [
     "luz", "energia", "água", "gás", "botijão", "internet", "celular", "telefone",

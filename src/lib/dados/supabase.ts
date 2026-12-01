@@ -3,10 +3,13 @@ import {
   type RealtimeChannel,
   type SupabaseClient,
 } from "@supabase/supabase-js";
+import { somarDias } from "@/lib/lancamento-rapido/datas";
 import {
   ErroRepositorio,
   ordenarPor,
   ordenarRecorrencias,
+  type AlteracaoConta,
+  type AlteracaoDasParcelas,
   type AlteracaoLancamento,
   type AlteracaoRecorrencia,
   type Categoria,
@@ -16,6 +19,7 @@ import {
   type Familia,
   type Lancamento,
   type Membro,
+  type NovaConta,
   type NovaRecorrencia,
   type NovoConvite,
   type NovoLancamento,
@@ -25,11 +29,16 @@ import {
 } from "./repositorio";
 import {
   limitesDoMes,
+  validarAlteracaoConta,
+  validarAlteracaoDasParcelas,
   validarAlteracaoLancamento,
   validarAlteracaoRecorrencia,
+  validarNovaConta,
   validarNovaRecorrencia,
   validarNovoConvite,
   validarNovoLancamento,
+  validarParcelas,
+  validarPeriodo,
   validarRegra,
 } from "./validacao";
 
@@ -50,6 +59,27 @@ interface LinhaConta {
   dia_vencimento: number | null;
 }
 
+const COLUNAS_CONTA = "id, nome, tipo, dono_id, dia_fechamento, dia_vencimento";
+
+const COLUNA_CONTA: Record<keyof NovaConta, keyof LinhaConta> = {
+  nome: "nome",
+  tipo: "tipo",
+  donoId: "dono_id",
+  diaFechamento: "dia_fechamento",
+  diaVencimento: "dia_vencimento",
+};
+
+function paraConta(linha: LinhaConta): Conta {
+  return {
+    id: linha.id,
+    nome: linha.nome,
+    tipo: linha.tipo,
+    donoId: linha.dono_id,
+    diaFechamento: linha.dia_fechamento,
+    diaVencimento: linha.dia_vencimento,
+  };
+}
+
 interface LinhaLancamento {
   id: string;
   tipo: Lancamento["tipo"];
@@ -60,6 +90,9 @@ interface LinhaLancamento {
   conta_id: string | null;
   pago_por: string | null;
   status: Lancamento["status"];
+  parcelamento_id: string | null;
+  parcela_num: number | null;
+  parcela_total: number | null;
 }
 
 interface LinhaRegra {
@@ -74,8 +107,9 @@ function paraRegra(linha: LinhaRegra): Regra {
   return { id: linha.id, termo: linha.termo, categoriaId: linha.categoria_id };
 }
 
+// Uma string só (sem "+"): o supabase-js lê o tipo das colunas a partir do texto
 const COLUNAS_LANCAMENTO =
-  "id, tipo, valor_centavos, data, descricao, categoria_id, conta_id, pago_por, status";
+  "id, tipo, valor_centavos, data, descricao, categoria_id, conta_id, pago_por, status, parcelamento_id, parcela_num, parcela_total";
 
 interface LinhaRecorrencia {
   id: string;
@@ -141,7 +175,32 @@ function paraLancamento(linha: LinhaLancamento): Lancamento {
     contaId: linha.conta_id,
     pagoPor: linha.pago_por,
     status: linha.status,
+    parcela:
+      linha.parcelamento_id === null
+        ? null
+        : { parcelamentoId: linha.parcelamento_id, numero: linha.parcela_num!, total: linha.parcela_total! },
   };
+}
+
+/** A linha que um lançamento novo vira no banco. */
+function linhaNova(dados: NovoLancamento, familiaId: string, euId: string) {
+  return {
+    familia_id: familiaId,
+    tipo: dados.tipo,
+    valor_centavos: dados.valorCentavos,
+    data: dados.data,
+    descricao: dados.descricao,
+    categoria_id: dados.categoriaId,
+    conta_id: dados.contaId ?? null,
+    pago_por: dados.pagoPor === undefined ? euId : dados.pagoPor,
+    status: dados.status ?? "pago",
+    // criado_por fica com o banco: o default é auth.uid(), e o RLS confere
+  };
+}
+
+/** As parcelas de uma compra, da primeira à última. */
+function porParcela(linhas: LinhaLancamento[]): Lancamento[] {
+  return linhas.map(paraLancamento).sort((a, b) => a.parcela!.numero - b.parcela!.numero);
 }
 
 // Códigos do Postgres e do PostgREST, traduzidos para o que a tela sabe tratar.
@@ -232,25 +291,73 @@ export class RepositorioSupabase implements Repositorio {
   }
 
   async contas(): Promise<Conta[]> {
-    const linhas = await this.listar<LinhaConta>(
-      "contas",
-      "id, nome, tipo, dono_id, dia_fechamento, dia_vencimento",
+    const linhas = await this.listar<LinhaConta>("contas", COLUNAS_CONTA);
+    return ordenarPor(linhas.map(paraConta), (conta) => conta.nome);
+  }
+
+  async criarConta(nova: NovaConta): Promise<Conta> {
+    const dados = validarNovaConta(nova);
+    const { familia } = await this.contexto();
+    const { data, error } = await this.cliente
+      .from("contas")
+      .insert({
+        familia_id: familia.id,
+        nome: dados.nome,
+        tipo: dados.tipo,
+        dono_id: dados.donoId ?? null,
+        dia_fechamento: dados.diaFechamento ?? null,
+        dia_vencimento: dados.diaVencimento ?? null,
+      })
+      .select(COLUNAS_CONTA)
+      .single();
+    if (error) throw traduzir(error);
+    return paraConta(data as LinhaConta);
+  }
+
+  async alterarConta(id: string, mudancas: AlteracaoConta): Promise<Conta> {
+    const dados = validarAlteracaoConta(mudancas);
+    if (!FORMA_DE_UUID.test(id)) throw naoEncontrado("Conta não encontrada.");
+    // Os dias do cartão, conferidos com a conta inteira, ficam com o check do banco
+    const colunas = Object.fromEntries(
+      Object.entries(dados)
+        .filter(([, valor]) => valor !== undefined)
+        .map(([campo, valor]) => [COLUNA_CONTA[campo as keyof NovaConta], valor]),
     );
-    return ordenarPor(
-      linhas.map((linha) => ({
-        id: linha.id,
-        nome: linha.nome,
-        tipo: linha.tipo,
-        donoId: linha.dono_id,
-        diaFechamento: linha.dia_fechamento,
-        diaVencimento: linha.dia_vencimento,
-      })),
-      (conta) => conta.nome,
-    );
+    const { familia } = await this.contexto();
+    const tabela = this.cliente.from("contas");
+    const consulta =
+      Object.keys(colunas).length === 0 ? tabela.select(COLUNAS_CONTA) : tabela.update(colunas).select(COLUNAS_CONTA);
+    const { data, error } = await consulta.eq("id", id).eq("familia_id", familia.id).maybeSingle();
+    if (error) throw traduzir(error);
+    if (!data) throw naoEncontrado("Conta não encontrada.");
+    return paraConta(data as LinhaConta);
+  }
+
+  async excluirConta(id: string): Promise<void> {
+    if (!FORMA_DE_UUID.test(id)) throw naoEncontrado("Conta não encontrada.");
+    const { familia } = await this.contexto();
+    const { data, error } = await this.cliente
+      .from("contas")
+      .delete()
+      .eq("id", id)
+      .eq("familia_id", familia.id)
+      .select("id");
+    if (error) throw traduzir(error);
+    if (data.length === 0) throw naoEncontrado("Conta não encontrada.");
   }
 
   async lancamentosDoMes(mes: string): Promise<Lancamento[]> {
     const { inicio, fimExclusivo } = limitesDoMes(mes);
+    return this.buscarLancamentos(inicio, fimExclusivo);
+  }
+
+  async lancamentosEntre(inicio: string, fim: string): Promise<Lancamento[]> {
+    validarPeriodo(inicio, fim);
+    return this.buscarLancamentos(inicio, somarDias(fim, 1));
+  }
+
+  /** Os lançamentos de `inicio` (inclusive) até `fimExclusivo`, do mais recente para o mais antigo. */
+  private async buscarLancamentos(inicio: string, fimExclusivo: string): Promise<Lancamento[]> {
     const { familia } = await this.contexto();
 
     // O PostgREST corta a resposta em `max_rows` linhas sem avisar: um mês maior
@@ -287,22 +394,65 @@ export class RepositorioSupabase implements Repositorio {
     const { familia, eu } = await this.contexto();
     const { data, error } = await this.cliente
       .from("lancamentos")
-      .insert({
-        familia_id: familia.id,
-        tipo: dados.tipo,
-        valor_centavos: dados.valorCentavos,
-        data: dados.data,
-        descricao: dados.descricao,
-        categoria_id: dados.categoriaId,
-        conta_id: dados.contaId ?? null,
-        pago_por: dados.pagoPor === undefined ? eu.id : dados.pagoPor,
-        status: dados.status ?? "pago",
-        // criado_por fica com o banco: o default é auth.uid(), e o RLS confere
-      })
+      .insert(linhaNova(dados, familia.id, eu.id))
       .select(COLUNAS_LANCAMENTO)
       .single();
     if (error) throw traduzir(error);
     return paraLancamento(data as LinhaLancamento);
+  }
+
+  async criarParcelas(parcelas: NovoLancamento[]): Promise<Lancamento[]> {
+    const todas = validarParcelas(parcelas);
+    const { familia, eu } = await this.contexto();
+    // Um insert só: ou entram todas as parcelas, ou nenhuma
+    const parcelamentoId = crypto.randomUUID();
+    const { data, error } = await this.cliente
+      .from("lancamentos")
+      .insert(
+        todas.map((dados, indice) => ({
+          ...linhaNova(dados, familia.id, eu.id),
+          parcelamento_id: parcelamentoId,
+          parcela_num: indice + 1,
+          parcela_total: todas.length,
+        })),
+      )
+      .select(COLUNAS_LANCAMENTO);
+    if (error) throw traduzir(error);
+    return porParcela(data as LinhaLancamento[]);
+  }
+
+  async alterarParcelas(parcelamentoId: string, mudancas: AlteracaoDasParcelas): Promise<Lancamento[]> {
+    const dados = validarAlteracaoDasParcelas(mudancas);
+    if (!FORMA_DE_UUID.test(parcelamentoId)) throw naoEncontrado("Compra parcelada não encontrada.");
+    const colunas = Object.fromEntries(
+      Object.entries(dados)
+        .filter(([, valor]) => valor !== undefined)
+        .map(([campo, valor]) => [COLUNA[campo as keyof NovoLancamento], valor]),
+    );
+    const { familia } = await this.contexto();
+    const tabela = this.cliente.from("lancamentos");
+    const consulta =
+      Object.keys(colunas).length === 0
+        ? tabela.select(COLUNAS_LANCAMENTO)
+        : tabela.update(colunas).select(COLUNAS_LANCAMENTO);
+    const { data, error } = await consulta.eq("parcelamento_id", parcelamentoId).eq("familia_id", familia.id);
+    if (error) throw traduzir(error);
+    if (data.length === 0) throw naoEncontrado("Compra parcelada não encontrada.");
+    return porParcela(data as LinhaLancamento[]);
+  }
+
+  async excluirParcelas(parcelamentoId: string): Promise<Lancamento[]> {
+    if (!FORMA_DE_UUID.test(parcelamentoId)) throw naoEncontrado("Compra parcelada não encontrada.");
+    const { familia } = await this.contexto();
+    const { data, error } = await this.cliente
+      .from("lancamentos")
+      .delete()
+      .eq("parcelamento_id", parcelamentoId)
+      .eq("familia_id", familia.id)
+      .select(COLUNAS_LANCAMENTO);
+    if (error) throw traduzir(error);
+    if (data.length === 0) throw naoEncontrado("Compra parcelada não encontrada.");
+    return porParcela(data as LinhaLancamento[]);
   }
 
   async alterarLancamento(id: string, mudancas: AlteracaoLancamento): Promise<Lancamento> {

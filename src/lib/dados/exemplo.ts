@@ -1,5 +1,6 @@
+import { dividirEmParcelas } from "@/lib/cartao";
 import { diaDaSemana } from "@/lib/lancamento-rapido/datas";
-import { mesAnterior, mesDe } from "@/lib/meses";
+import { mesAnterior, mesDe, mesSeguinte } from "@/lib/meses";
 import { sementeDe, sorteador, type Sorteio } from "@/lib/sorteio";
 import { CATEGORIAS_PADRAO } from "./categorias-padrao";
 import { VERSAO_DEMO, type EstadoDemo, type LancamentoGuardado, type RecorrenciaGuardada } from "./estado-demo";
@@ -10,15 +11,15 @@ import type { Categoria, Conta, Convite, Membro } from "./repositorio";
  * salário no dia 5, aluguel no dia 10, mercado todo sábado, delivery no fim de
  * semana, a conta de luz mudando de um mês para o outro. As contas que se
  * repetem são contas fixas: no mês de hoje, as que ainda não venceram estão
- * previstas, esperando alguém marcar como paga.
+ * previstas, esperando alguém marcar como paga. De vez em quando, uma compra
+ * parcelada no cartão, com as parcelas que ainda vêm nos meses seguintes.
  *
  * Tudo sai de uma semente: a mesma semente e o mesmo "hoje" dão exatamente os
  * mesmos dados (é o que deixa os prints do README reproduzíveis). Cada mês
  * tem a sua própria semente, então outubro sai sempre igual, em qualquer dia
  * em que a demo abrir.
  *
- * O gerador cresce junto com o app: parcelas e orçamentos entram nas etapas
- * deles.
+ * O gerador cresce junto com o app: os orçamentos entram na etapa deles.
  */
 
 /** A semente da família de exemplo. */
@@ -57,6 +58,21 @@ interface ContaFixa {
   hora: number;
 }
 
+/** Uma compra parcelada no cartão: as parcelas saem do dividirEmParcelas, como no app. */
+interface CompraParcelada {
+  descricao: string;
+  categoria: NomeDaCategoria;
+  /** O total da compra. */
+  centavos: number;
+  parcelas: number;
+  /** O dia da compra: é o da primeira parcela. */
+  data: string;
+  quem: Exclude<Quem, "ninguem">;
+}
+
+/** A compra parcelada mais longa do exemplo: é até quantos meses para trás as compras importam. */
+const MAIS_PARCELAS = 12;
+
 /** As contas fixas da família de exemplo, com os salários. */
 const CONTAS_FIXAS: readonly ContaFixa[] = [
   { descricao: "salário", categoria: "Salário", dia: 5, centavos: 420_000, forma: "pix", quem: "voce", hora: 6 },
@@ -86,6 +102,27 @@ function valor(sorteio: Sorteio, min: number, max: number): number {
 /** Um preço de cardápio entre `min` e `max` reais: termina em ,00, ,50 ou ,90. */
 function preco(sorteio: Sorteio, min: number, max: number): number {
   return sorteio.inteiro(min, max - 1) * 100 + sorteio.um([0, 50, 90, 90]);
+}
+
+/**
+ * As compras parceladas de um mês: de vez em quando, um tênis em 3x, as
+ * passagens de uma viagem ou um eletrodoméstico em 10x. Depende só da semente
+ * e do mês (uma semente à parte: os gastos do mês saem iguais aos de antes).
+ */
+function comprasDoMes(mes: string, semente: number): CompraParcelada[] {
+  const sorteio = sorteador(sementeDe(`${semente}:${mes}:compras`));
+  const dia = () => `${mes}-${String(sorteio.inteiro(1, 28)).padStart(2, "0")}`;
+  const compras: CompraParcelada[] = [];
+  if (sorteio.chance(0.25)) {
+    compras.push({ descricao: sorteio.um(["tênis", "roupa"]), categoria: "Compras e cuidados", centavos: preco(sorteio, 240, 520), parcelas: sorteio.um([2, 3]), data: dia(), quem: sorteio.um(["voce", "ana"]) });
+  }
+  if (sorteio.chance(0.1)) {
+    compras.push({ descricao: "passagens da viagem", categoria: "Lazer", centavos: preco(sorteio, 900, 1_800), parcelas: sorteio.um([6, 10]), data: dia(), quem: "ana" });
+  }
+  if (sorteio.chance(0.08)) {
+    compras.push({ descricao: sorteio.um(["geladeira", "fogão", "sofá", "colchão"]), categoria: "Moradia", centavos: preco(sorteio, 1_400, 3_200), parcelas: sorteio.um([10, MAIS_PARCELAS]), data: dia(), quem: "voce" });
+  }
+  return compras;
 }
 
 /** Os gastos de um mês inteiro, por dia. Depende só da semente e do mês. */
@@ -231,15 +268,55 @@ export function familiaDeExemplo(hoje: string, semente: number = SEMENTE_DO_EXEM
   const meses = [mesDe(hoje)];
   while (meses.length < MESES_DO_EXEMPLO) meses.unshift(mesAnterior(meses[0]));
 
+  // As compras parceladas, pelo dia da compra. As dos meses de antes contam
+  // também: as parcelas delas caem nestes meses. A que ainda não aconteceu, não.
+  const inicioDosMeses = `${meses[0]}-01`;
+  let mesDaCompra = meses[0];
+  for (let atras = 1; atras < MAIS_PARCELAS; atras++) mesDaCompra = mesAnterior(mesDaCompra);
+  const compraNoDia = new Map<string, CompraParcelada[]>();
+  for (; mesDaCompra <= mesDe(hoje); mesDaCompra = mesSeguinte(mesDaCompra)) {
+    for (const compra of comprasDoMes(mesDaCompra, semente)) {
+      if (compra.data <= hoje) compraNoDia.set(compra.data, [...(compraNoDia.get(compra.data) ?? []), compra]);
+    }
+  }
+
   const lancamentos: LancamentoGuardado[] = [];
   let sequencia = 1;
+  // Todas as parcelas nascem juntas, no dia da compra — e só ficam as destes meses em diante
+  const lancarCompra = (compra: CompraParcelada) => {
+    const ids = sorteador(sementeDe(`${semente}:${compra.data}:${compra.descricao}`));
+    const parcelamentoId = ids.uuid();
+    for (const parcela of dividirEmParcelas(compra.centavos, compra.parcelas, compra.data)) {
+      const id = ids.uuid();
+      if (parcela.data < inicioDosMeses) continue;
+      lancamentos.push({
+        id,
+        tipo: "despesa",
+        valorCentavos: parcela.valorCentavos,
+        data: parcela.data,
+        descricao: compra.descricao,
+        categoriaId: categoria.get(compra.categoria)!.id,
+        contaId: contas.cartao.id,
+        pagoPor: pessoa[compra.quem],
+        status: "pago",
+        parcela: { parcelamentoId, numero: parcela.numero, total: compra.parcelas },
+        sequencia: sequencia++,
+        recorrenciaId: null,
+      });
+    }
+  };
+  for (const data of [...compraNoDia.keys()].filter((dia) => dia < inicioDosMeses).sort()) {
+    compraNoDia.get(data)!.forEach(lancarCompra);
+  }
+
   for (const mes of meses) {
     const porDia = gastosDoMes(mes, semente);
     const ids = sorteador(sementeDe(`${semente}:${mes}:ids`));
-    for (const data of [...porDia.keys()].sort()) {
+    const diasDoMes = new Set([...porDia.keys(), ...[...compraNoDia.keys()].filter((dia) => mesDe(dia) === mes)]);
+    for (const data of [...diasDoMes].sort()) {
       // Gasto não tem data no futuro; conta fixa que ainda vai vencer, sim, como prevista
       const previsto = data > hoje;
-      for (const gasto of porDia.get(data)!.sort((a, b) => a.hora - b.hora)) {
+      for (const gasto of (porDia.get(data) ?? []).sort((a, b) => a.hora - b.hora)) {
         if (previsto && gasto.fixa === undefined) continue;
         const daCategoria = categoria.get(gasto.categoria)!;
         const recorrencia = gasto.fixa === undefined ? null : recorrencias[gasto.fixa];
@@ -254,10 +331,12 @@ export function familiaDeExemplo(hoje: string, semente: number = SEMENTE_DO_EXEM
           contaId: contas[gasto.forma].id,
           pagoPor: pessoa[gasto.quem],
           status: previsto ? "previsto" : "pago",
+          parcela: null,
           sequencia: sequencia++,
           recorrenciaId: recorrencia?.id ?? null,
         });
       }
+      (compraNoDia.get(data) ?? []).forEach(lancarCompra);
     }
   }
 

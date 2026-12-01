@@ -48,7 +48,7 @@ const CASOS: [string, Partial<Interpretacao>][] = [
   ["32,90 farmácia ontem", { valorCentavos: 3_290, descricao: "farmácia", data: "2026-11-24", ...categoria("Saúde") }],
   ["2.500 aluguel", { valorCentavos: 250_000, descricao: "aluguel", ...categoria("Moradia") }],
   ["120 luz pix", { valorCentavos: 12_000, descricao: "luz", contaId: "pix", ...categoria("Contas da casa") }],
-  ["600 geladeira 10x nubank", { valorCentavos: 60_000, descricao: "geladeira", parcelas: 10, contaId: "nubank", ...semCategoria }],
+  ["600 geladeira 10x nubank", { valorCentavos: 60_000, descricao: "geladeira", parcelas: 10, contaId: "nubank", ...categoria("Moradia") }],
   ["+3500 salário", { tipo: "receita", valorCentavos: 350_000, descricao: "salário", ...categoria("Salário") }],
   ["ifood", { valorCentavos: null, descricao: "ifood", ...categoria("Delivery e restaurantes") }],
 
@@ -96,9 +96,9 @@ const CASOS: [string, Partial<Interpretacao>][] = [
   // --- Parcelas
   ["notebook 4.500 12x nubank", { valorCentavos: 450_000, descricao: "notebook", parcelas: 12, contaId: "nubank", ...semCategoria }],
   ["tênis em 3x de 99,90", { valorCentavos: 29_970, descricao: "tênis", parcelas: 3, ...categoria("Compras e cuidados") }],
-  ["sofá 2.400 em 6 vezes", { valorCentavos: 240_000, descricao: "sofá", parcelas: 6, ...semCategoria }],
+  ["sofá 2.400 em 6 vezes", { valorCentavos: 240_000, descricao: "sofá", parcelas: 6, ...categoria("Moradia") }],
   ["curso de inglês 3x 600", { valorCentavos: 60_000, descricao: "curso de inglês", parcelas: 3, ...categoria("Educação") }],
-  ["fogão em 10x brastemp 1.200", { valorCentavos: 120_000, descricao: "fogão brastemp", parcelas: 10, ...semCategoria }],
+  ["fogão em 10x brastemp 1.200", { valorCentavos: 120_000, descricao: "fogão brastemp", parcelas: 10, ...categoria("Moradia") }],
   ["10 x 89 presente inter", { valorCentavos: 8_900, descricao: "presente", parcelas: 10, contaId: "inter", ...categoria("Compras e cuidados") }],
 
   // --- Receita: "+" no começo; a categoria sai só das de receita

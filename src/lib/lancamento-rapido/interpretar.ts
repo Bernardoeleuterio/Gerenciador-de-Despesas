@@ -1,3 +1,4 @@
+import { MAXIMO_DE_PARCELAS } from "@/lib/cartao";
 import type { Categoria, Conta, TipoLancamento } from "@/lib/dados/repositorio";
 import { ultimaData, ultimoDiaDaSemana, ultimoDiaDoMes, somarDias } from "./datas";
 import { PALAVRAS_CHAVE } from "./palavras-chave";
@@ -200,7 +201,6 @@ function lerData(pedacos: Pedaco[], usados: Set<number>, hoje: string): string |
 // Parcelas: "10x", "10 x", "em 10x", "10 vezes"
 // ----------------------------------------------------------------------------
 
-const MAXIMO_DE_PARCELAS = 48; // o mesmo limite do banco
 
 function lerParcelas(pedacos: Pedaco[], usados: Set<number>): { quantas: number; fim: number } | null {
   const palavra = (indice: number) => (usados.has(indice) ? undefined : pedacos[indice]?.normal);

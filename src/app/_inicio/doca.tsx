@@ -9,7 +9,7 @@ import { somarDias } from "@/lib/lancamento-rapido/datas";
 import { montarPrevia, termoParaRegra, type Escolhas, type Previa } from "@/lib/lancamento-rapido/previa";
 import { lerNumero, valorValido } from "@/lib/lancamento-rapido/valor";
 
-type Editor = "valor" | "categoria" | "data" | "conta" | "pagoPor";
+type Editor = "valor" | "parcelas" | "categoria" | "data" | "conta" | "pagoPor";
 
 interface Pergunta {
   termo: string;
@@ -26,7 +26,8 @@ export interface PropsDaDoca {
   contas: Conta[];
   regras: Regra[];
   contaPadraoId: string | null;
-  onSalvar: (novo: NovoLancamento) => Promise<void>;
+  /** `parcelas` maior que 1: uma compra parcelada, e o valor do `novo` é o total. */
+  onSalvar: (novo: NovoLancamento, parcelas: number) => Promise<void>;
   onEnsinar: (termo: string, categoriaId: string) => Promise<void>;
 }
 
@@ -90,11 +91,11 @@ export function Doca(props: PropsDaDoca) {
     setPergunta(termo && corrigiu ? { termo, descricao: previa.descricao, categoriaId } : null);
   }
 
-  async function salvarLancamento(novo: NovoLancamento) {
+  async function salvarLancamento(novo: NovoLancamento, parcelas: number) {
     setSalvando(true);
     setErro(null);
     try {
-      await onSalvar(novo);
+      await onSalvar(novo, parcelas);
       recomecar();
     } catch (falha) {
       setErro(mensagemDoErro(falha));
@@ -108,7 +109,7 @@ export function Doca(props: PropsDaDoca) {
     evento.preventDefault();
     if (salvando) return;
     if (previa.novo) {
-      void salvarLancamento(previa.novo);
+      void salvarLancamento(previa.novo, previa.parcelas);
       return;
     }
     // Sem valor, não chuta: pede
@@ -117,8 +118,8 @@ export function Doca(props: PropsDaDoca) {
   }
 
   function salvarAVista() {
-    const aVista = montarPrevia(texto, hoje, catalogo, padroes, { ...escolhas, aVista: true });
-    if (aVista.novo) void salvarLancamento(aVista.novo);
+    const aVista = montarPrevia(texto, hoje, catalogo, padroes, { ...escolhas, parcelas: 1 });
+    if (aVista.novo) void salvarLancamento(aVista.novo, 1);
   }
 
   async function ensinar() {
@@ -185,6 +186,7 @@ export function Doca(props: PropsDaDoca) {
           membros={membros}
           categorias={categorias}
           contas={contas}
+          mostrarParcelas={previa.interpretacao.parcelas > 1 || escolhas.parcelas !== undefined}
           onAbrir={alternar}
           onTrocarTipo={trocarTipo}
         />
@@ -266,12 +268,11 @@ function Chip(props: {
   );
 }
 
-function Selo({ children }: { children: ReactNode }) {
-  return (
-    <span className="inline-flex items-center rounded-full border border-amber-400 bg-amber-50 px-3 py-1.5 text-sm whitespace-nowrap text-amber-950 dark:border-amber-600 dark:bg-amber-950/40 dark:text-amber-100">
-      {children}
-    </span>
-  );
+/** "10x de R$ 60,00": o valor de cada parcela (a primeira leva os centavos que sobram, se sobrar). */
+function emParcelas(valorCentavos: number | null, parcelas: number): string {
+  if (parcelas <= 1) return "À vista";
+  if (valorCentavos === null || valorCentavos < parcelas) return `${parcelas}x`;
+  return `${parcelas}x de ${formatarReais(Math.floor(valorCentavos / parcelas))}`;
 }
 
 function Chips(props: {
@@ -281,10 +282,12 @@ function Chips(props: {
   membros: Membro[];
   categorias: Categoria[];
   contas: Conta[];
+  /** O texto falou em parcelas (ou alguém já mexeu nelas): o chip aparece. */
+  mostrarParcelas: boolean;
   onAbrir: (editor: Editor) => void;
   onTrocarTipo: () => void;
 }) {
-  const { previa, hoje, editor, membros, categorias, contas, onAbrir, onTrocarTipo } = props;
+  const { previa, hoje, editor, membros, categorias, contas, mostrarParcelas, onAbrir, onTrocarTipo } = props;
   const categoria = categorias.find((c) => c.id === previa.categoriaId);
   const conta = contas.find((c) => c.id === previa.contaId);
   const pagou = membros.find((m) => m.id === previa.pagoPor);
@@ -311,7 +314,16 @@ function Chips(props: {
       >
         {receita ? "Receita" : "Gasto"}
       </Chip>
-      {previa.parcelas > 1 && <Selo>{previa.parcelas}x</Selo>}
+      {mostrarParcelas && (
+        <Chip
+          rotulo={`Parcelas: ${emParcelas(previa.valorCentavos, previa.parcelas)}. Trocar`}
+          ativo={editor === "parcelas"}
+          atencao={previa.bloqueio === "receita-parcelada" || previa.bloqueio === "parcela-sem-valor"}
+          onClick={() => onAbrir("parcelas")}
+        >
+          {emParcelas(previa.valorCentavos, previa.parcelas)}
+        </Chip>
+      )}
       <Chip
         rotulo={`Categoria: ${categoria?.nome ?? "nenhuma"}. Trocar`}
         ativo={editor === "categoria"}
@@ -374,17 +386,17 @@ function Bloqueio(props: {
           ))}
         </div>
       );
-    case "parcelado":
+    case "receita-parcelada":
       return (
         <div className="flex flex-wrap items-center gap-2">
-          <p className={classe}>
-            {previa.tipo === "receita" ? "Receita parcelada ainda não entra." : "Compra parcelada ainda não entra."}
-          </p>
+          <p className={classe}>Receita não entra parcelada.</p>
           <button type="button" className={`${botaoDiscreto} border border-zinc-300 dark:border-zinc-700`} onClick={onAVista}>
-            Salvar {formatarReais(previa.valorCentavos ?? 0)} à vista
+            Salvar {formatarReais(previa.valorCentavos ?? 0)} de uma vez
           </button>
         </div>
       );
+    case "parcela-sem-valor":
+      return <p className={classe}>Valor pequeno demais para tantas parcelas: cada uma precisa de pelo menos R$ 0,01.</p>;
     case "sem-categoria":
       return <p className={classe}>Escolha a categoria.</p>;
     default:
@@ -416,7 +428,13 @@ function Opcao(props: { selecionada: boolean; onClick: () => void; children: Rea
 
 function tituloDoPainel(editor: Editor, tipo: TipoLancamento): string {
   if (editor === "pagoPor") return tipo === "receita" ? "Quem recebeu" : "Quem pagou";
-  return { valor: "Valor", categoria: "Categoria", data: "Dia", conta: "Conta" }[editor];
+  return { valor: "Valor", parcelas: "Parcelas", categoria: "Categoria", data: "Dia", conta: "Conta" }[editor];
+}
+
+/** À vista e de 2 a 12 vezes; um número maior que o texto trouxe (18x) entra também. */
+function opcoesDeParcelas(atual: number): number[] {
+  const opcoes = Array.from({ length: 12 }, (_, indice) => indice + 1);
+  return atual > 12 ? [...opcoes, atual] : opcoes;
 }
 
 function PainelDeEscolha(props: {
@@ -450,6 +468,16 @@ function PainelDeEscolha(props: {
       </div>
 
       {editor === "valor" && <EscolhaDeValor previa={previa} onEscolher={onEscolher} />}
+
+      {editor === "parcelas" && (
+        <div className="grid grid-cols-2 gap-2">
+          {opcoesDeParcelas(previa.parcelas).map((parcelas) => (
+            <Opcao key={parcelas} selecionada={parcelas === previa.parcelas} onClick={() => onEscolher({ parcelas })}>
+              <span className="tabular-nums">{emParcelas(previa.valorCentavos, parcelas)}</span>
+            </Opcao>
+          ))}
+        </div>
+      )}
 
       {editor === "categoria" && (
         <div className="grid grid-cols-2 gap-2">

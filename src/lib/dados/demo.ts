@@ -8,6 +8,8 @@ import {
   ErroRepositorio,
   ordenarPor,
   ordenarRecorrencias,
+  type AlteracaoConta,
+  type AlteracaoDasParcelas,
   type AlteracaoLancamento,
   type AlteracaoRecorrencia,
   type Categoria,
@@ -16,6 +18,7 @@ import {
   type Familia,
   type Lancamento,
   type Membro,
+  type NovaConta,
   type NovaRecorrencia,
   type NovoConvite,
   type NovoLancamento,
@@ -24,12 +27,18 @@ import {
   type Repositorio,
 } from "./repositorio";
 import {
+  conferirDiasDaConta,
   limitesDoMes,
+  validarAlteracaoConta,
+  validarAlteracaoDasParcelas,
   validarAlteracaoLancamento,
   validarAlteracaoRecorrencia,
+  validarNovaConta,
   validarNovaRecorrencia,
   validarNovoConvite,
   validarNovoLancamento,
+  validarParcelas,
+  validarPeriodo,
   validarRegra,
 } from "./validacao";
 
@@ -135,7 +144,13 @@ function semSequencia(guardado: LancamentoGuardado): Lancamento {
     contaId: guardado.contaId,
     pagoPor: guardado.pagoPor,
     status: guardado.status,
+    parcela: guardado.parcela ? { ...guardado.parcela } : null,
   };
+}
+
+/** Do mais recente para o mais antigo; no mesmo dia, o último lançado primeiro. */
+function doMaisRecente(a: LancamentoGuardado, b: LancamentoGuardado): number {
+  return b.data.localeCompare(a.data) || b.sequencia - a.sequencia;
 }
 
 /** A conta fixa como a tela vê: sem o controle de até quando já gerou. */
@@ -217,33 +232,103 @@ export class RepositorioDemo implements Repositorio {
     return ordenarPor(structuredClone(this.estado.contas), (conta) => conta.nome);
   }
 
+  async criarConta(nova: NovaConta): Promise<Conta> {
+    const dados = validarNovaConta(nova);
+    const conta: Conta = {
+      id: crypto.randomUUID(),
+      nome: dados.nome,
+      tipo: dados.tipo,
+      donoId: dados.donoId ?? null,
+      diaFechamento: dados.diaFechamento ?? null,
+      diaVencimento: dados.diaVencimento ?? null,
+    };
+    this.conferirConta(conta);
+    this.estado.contas.push(conta);
+    this.salvar();
+    return structuredClone(conta);
+  }
+
+  async alterarConta(id: string, mudancas: AlteracaoConta): Promise<Conta> {
+    const dados = validarAlteracaoConta(mudancas);
+    const conta = this.estado.contas.find((item) => item.id === id);
+    if (!conta) throw new ErroRepositorio("nao_encontrado", "Conta não encontrada.");
+    const alterada: Conta = { ...conta };
+    for (const [campo, valor] of Object.entries(dados)) {
+      if (valor !== undefined) Object.assign(alterada, { [campo]: valor });
+    }
+    this.conferirConta(alterada);
+    Object.assign(conta, alterada);
+    this.salvar();
+    return structuredClone(conta);
+  }
+
+  async excluirConta(id: string): Promise<void> {
+    const indice = this.estado.contas.findIndex((item) => item.id === id);
+    if (indice === -1) throw new ErroRepositorio("nao_encontrado", "Conta não encontrada.");
+    this.estado.contas.splice(indice, 1);
+    // O papel dos "on delete set null" do banco: o que foi pago com ela fica, sem conta
+    for (const lancamento of this.estado.lancamentos) {
+      if (lancamento.contaId === id) lancamento.contaId = null;
+    }
+    for (const recorrencia of this.estado.recorrencias) {
+      if (recorrencia.contaId === id) recorrencia.contaId = null;
+    }
+    this.salvar();
+  }
+
   async lancamentosDoMes(mes: string): Promise<Lancamento[]> {
     const { inicio, fimExclusivo } = limitesDoMes(mes);
     return this.estado.lancamentos
       .filter((lancamento) => lancamento.data >= inicio && lancamento.data < fimExclusivo)
-      .sort((a, b) => b.data.localeCompare(a.data) || b.sequencia - a.sequencia)
+      .sort(doMaisRecente)
+      .map(semSequencia);
+  }
+
+  async lancamentosEntre(inicio: string, fim: string): Promise<Lancamento[]> {
+    validarPeriodo(inicio, fim);
+    return this.estado.lancamentos
+      .filter((lancamento) => lancamento.data >= inicio && lancamento.data <= fim)
+      .sort(doMaisRecente)
       .map(semSequencia);
   }
 
   async criarLancamento(novo: NovoLancamento): Promise<Lancamento> {
     const dados = validarNovoLancamento(novo);
     this.conferirReferencias(dados);
-
-    const lancamento: LancamentoGuardado = {
-      id: crypto.randomUUID(),
-      tipo: dados.tipo,
-      valorCentavos: dados.valorCentavos,
-      data: dados.data,
-      descricao: dados.descricao,
-      categoriaId: dados.categoriaId,
-      contaId: dados.contaId ?? null,
-      pagoPor: dados.pagoPor === undefined ? this.estado.euId : dados.pagoPor,
-      status: dados.status ?? "pago",
-      sequencia: this.estado.proximaSequencia++,
-    };
-    this.estado.lancamentos.push(lancamento);
+    const lancamento = this.guardar(dados, null);
     this.salvar();
     return semSequencia(lancamento);
+  }
+
+  async criarParcelas(parcelas: NovoLancamento[]): Promise<Lancamento[]> {
+    const todas = validarParcelas(parcelas);
+    for (const dados of todas) this.conferirReferencias(dados);
+    const parcelamentoId = crypto.randomUUID();
+    const criadas = todas.map((dados, indice) =>
+      this.guardar(dados, { parcelamentoId, numero: indice + 1, total: todas.length }),
+    );
+    this.salvar();
+    return criadas.map(semSequencia);
+  }
+
+  async alterarParcelas(parcelamentoId: string, mudancas: AlteracaoDasParcelas): Promise<Lancamento[]> {
+    const dados = validarAlteracaoDasParcelas(mudancas);
+    const parcelas = this.parcelasDa(parcelamentoId);
+    for (const parcela of parcelas) this.conferirReferencias(dados, parcela);
+    for (const parcela of parcelas) {
+      for (const [campo, valor] of Object.entries(dados)) {
+        if (valor !== undefined) Object.assign(parcela, { [campo]: valor });
+      }
+    }
+    this.salvar();
+    return parcelas.map(semSequencia);
+  }
+
+  async excluirParcelas(parcelamentoId: string): Promise<Lancamento[]> {
+    const parcelas = this.parcelasDa(parcelamentoId);
+    this.estado.lancamentos = this.estado.lancamentos.filter((item) => !parcelas.includes(item));
+    this.salvar();
+    return parcelas.map(semSequencia);
   }
 
   async alterarLancamento(id: string, mudancas: AlteracaoLancamento): Promise<Lancamento> {
@@ -415,6 +500,7 @@ export class RepositorioDemo implements Repositorio {
         contaId: recorrencia.contaId,
         pagoPor: recorrencia.pagoPor,
         status: "previsto",
+        parcela: null,
         sequencia: this.estado.proximaSequencia++,
         recorrenciaId: recorrencia.id,
       });
@@ -459,6 +545,45 @@ export class RepositorioDemo implements Repositorio {
     const lancamento = this.estado.lancamentos.find((item) => item.id === id);
     if (!lancamento) throw new ErroRepositorio("nao_encontrado", "Lançamento não encontrado.");
     return lancamento;
+  }
+
+  /** As parcelas da compra, da primeira à última. */
+  private parcelasDa(parcelamentoId: string): LancamentoGuardado[] {
+    const parcelas = this.estado.lancamentos
+      .filter((item) => item.parcela?.parcelamentoId === parcelamentoId)
+      .sort((a, b) => a.parcela!.numero - b.parcela!.numero);
+    if (parcelas.length === 0) throw new ErroRepositorio("nao_encontrado", "Compra parcelada não encontrada.");
+    return parcelas;
+  }
+
+  /** Um lançamento novo, já validado e conferido, na lista do que a demo guarda. */
+  private guardar(dados: NovoLancamento, parcela: Lancamento["parcela"]): LancamentoGuardado {
+    const lancamento: LancamentoGuardado = {
+      id: crypto.randomUUID(),
+      tipo: dados.tipo,
+      valorCentavos: dados.valorCentavos,
+      data: dados.data,
+      descricao: dados.descricao,
+      categoriaId: dados.categoriaId,
+      contaId: dados.contaId ?? null,
+      pagoPor: dados.pagoPor === undefined ? this.estado.euId : dados.pagoPor,
+      status: dados.status ?? "pago",
+      parcela,
+      sequencia: this.estado.proximaSequencia++,
+    };
+    this.estado.lancamentos.push(lancamento);
+    return lancamento;
+  }
+
+  /** O papel das regras do banco numa conta: os dias do cartão, o nome único e o dono da família. */
+  private conferirConta(conta: Conta): void {
+    conferirDiasDaConta(conta);
+    if (this.estado.contas.some((item) => item.id !== conta.id && item.nome === conta.nome)) {
+      throw new ErroRepositorio("invalido", "Já existe uma conta com esse nome.");
+    }
+    if (conta.donoId !== null && !this.estado.membros.some((membro) => membro.id === conta.donoId)) {
+      throw new ErroRepositorio("invalido", "Quem usa a conta não é desta família.");
+    }
   }
 
   private buscarRecorrencia(id: string): RecorrenciaGuardada {

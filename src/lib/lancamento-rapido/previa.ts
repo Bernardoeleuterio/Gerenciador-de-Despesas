@@ -14,8 +14,8 @@ export interface Escolhas {
   contaId?: string | null;
   /** Nulo de propósito: "ninguém em especial". */
   pagoPor?: string | null;
-  /** Aceitou salvar a compra parcelada de uma vez só, à vista. */
-  aVista?: boolean;
+  /** O chip de parcelas: em quantas vezes (1 é à vista), valha o que valer o "10x" do texto. */
+  parcelas?: number;
 }
 
 /** O que vale quando nem o texto nem os chips dizem. */
@@ -27,7 +27,13 @@ export interface Padroes {
 }
 
 /** Por que ainda não dá para salvar. */
-export type Bloqueio = "vazio" | "sem-valor" | "valor-ambiguo" | "parcelado" | "sem-categoria";
+export type Bloqueio =
+  | "vazio"
+  | "sem-valor"
+  | "valor-ambiguo"
+  | "receita-parcelada"
+  | "parcela-sem-valor"
+  | "sem-categoria";
 
 export interface Previa {
   interpretacao: Interpretacao;
@@ -44,6 +50,7 @@ export interface Previa {
   contasPossiveis: string[];
   /** Quem pagou o gasto, ou quem recebeu a receita. */
   pagoPor: string | null;
+  /** Em quantas vezes: 1 é à vista. Parcelado, o valor do `novo` é o total da compra. */
   parcelas: number;
   bloqueio: Bloqueio | null;
   /** Pronto para salvar — só quando não há bloqueio. */
@@ -91,6 +98,7 @@ export function montarPrevia(
   const contasPossiveis = contaEscolhida ? [] : lido.contasPossiveis;
   const pagoPor = escolhas.pagoPor !== undefined ? escolhas.pagoPor : padroes.euId;
   const data = escolhas.data ?? lido.data;
+  const parcelas = escolhas.parcelas ?? lido.parcelas;
 
   const bloqueio: Bloqueio | null =
     texto.trim() === ""
@@ -99,11 +107,14 @@ export function montarPrevia(
         ? lido.valoresPossiveis.length > 1
           ? "valor-ambiguo"
           : "sem-valor"
-        : lido.parcelas > 1 && !escolhas.aVista
-          ? "parcelado"
-          : categoriaId === null
-            ? "sem-categoria"
-            : null;
+        : parcelas > 1 && tipo === "receita"
+          ? "receita-parcelada"
+          : // "0,05 chiclete 10x": cada parcela precisa de pelo menos um centavo
+            parcelas > valorCentavos
+            ? "parcela-sem-valor"
+            : categoriaId === null
+              ? "sem-categoria"
+              : null;
 
   const nomeDaCategoria = catalogo.categorias.find((c) => c.id === categoriaId)?.nome ?? "";
   const novo: NovoLancamento | null =
@@ -132,7 +143,7 @@ export function montarPrevia(
     contaId,
     contasPossiveis,
     pagoPor,
-    parcelas: lido.parcelas,
+    parcelas,
     bloqueio,
     novo,
   };
