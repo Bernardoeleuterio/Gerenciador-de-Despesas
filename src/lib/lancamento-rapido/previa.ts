@@ -1,9 +1,12 @@
+import { CATEGORIA_QUANDO_NADA_CASA } from "@/lib/dados/categorias-padrao";
 import type { NovoLancamento, TipoLancamento } from "@/lib/dados/repositorio";
 import { normalizarTermo } from "@/lib/dados/validacao";
 import { interpretar, type Catalogo, type Interpretacao, type ValorPossivel } from "./interpretar";
 
 /** O que a pessoa escolheu tocando nos chips: vale mais que o texto. */
 export interface Escolhas {
+  /** O chip de tipo: gasto ou receita, valha o que valer o "+" do texto. */
+  tipo?: TipoLancamento;
   valorCentavos?: number;
   categoriaId?: string;
   data?: string;
@@ -19,18 +22,12 @@ export interface Escolhas {
 export interface Padroes {
   /** Quem está lançando: é quem pagou, se nada disser outra coisa. */
   euId: string;
-  /** A última conta usada neste aparelho. */
+  /** A última conta usada neste aparelho. Numa receita, só se não for cartão. */
   contaPadraoId: string | null;
 }
 
 /** Por que ainda não dá para salvar. */
-export type Bloqueio =
-  | "vazio"
-  | "sem-valor"
-  | "valor-ambiguo"
-  | "receita"
-  | "parcelado"
-  | "sem-categoria";
+export type Bloqueio = "vazio" | "sem-valor" | "valor-ambiguo" | "parcelado" | "sem-categoria";
 
 export interface Previa {
   interpretacao: Interpretacao;
@@ -40,11 +37,12 @@ export interface Previa {
   descricao: string;
   data: string;
   categoriaId: string | null;
-  /** De onde veio a categoria; nulo quando é o "Outros" de quando nada casou. */
+  /** De onde veio a categoria; nulo quando é o "Outros" (ou "Outras receitas") de quando nada casou. */
   categoriaPor: "regra" | "palavra-chave" | "escolha" | null;
   contaId: string | null;
   /** Quando o texto disse "cartão" e a família tem mais de um. */
   contasPossiveis: string[];
+  /** Quem pagou o gasto, ou quem recebeu a receita. */
   pagoPor: string | null;
   parcelas: number;
   bloqueio: Bloqueio | null;
@@ -66,21 +64,30 @@ export function montarPrevia(
   padroes: Padroes,
   escolhas: Escolhas = {},
 ): Previa {
-  const lido = interpretar(texto, hoje, catalogo);
+  const lido = interpretar(texto, hoje, catalogo, escolhas.tipo);
+  const { tipo } = lido;
 
   const valorCentavos = escolhas.valorCentavos ?? lido.valorCentavos;
   // Escolheu um dos candidatos ("2 pizzas 80" → 80): a descrição é a dele
   const candidato = lido.valoresPossiveis.find((v) => v.valorCentavos === escolhas.valorCentavos);
   const descricao = candidato?.descricao ?? lido.descricao;
 
-  const outros = catalogo.categorias.find((c) => c.tipo === lido.tipo && c.nome === "Outros");
-  const categoriaId = escolhas.categoriaId ?? lido.categoriaId ?? outros?.id ?? null;
-  const categoriaPor = escolhas.categoriaId ? "escolha" : lido.categoriaPor;
+  // A categoria escolhida no chip só vale se for do tipo: trocar de gasto para
+  // receita deixa para trás o "Mercado" que tinha sido escolhido
+  const doTipo = (id: string | undefined) => catalogo.categorias.some((c) => c.id === id && c.tipo === tipo);
+  const escolhida = doTipo(escolhas.categoriaId) ? escolhas.categoriaId! : null;
+  const seNadaCasar = catalogo.categorias.find((c) => c.tipo === tipo && c.nome === CATEGORIA_QUANDO_NADA_CASA[tipo]);
+  const categoriaId = escolhida ?? lido.categoriaId ?? seNadaCasar?.id ?? null;
+  const categoriaPor = escolhida ? "escolha" : lido.categoriaPor;
 
+  // Receita não entra no cartão de crédito: se a conta de sempre é um cartão,
+  // a receita fica sem conta até alguém dizer qual
+  const padraoEhCartao = catalogo.contas.some((c) => c.id === padroes.contaPadraoId && c.tipo === "cartao");
+  const contaPadraoId = tipo === "receita" && padraoEhCartao ? null : padroes.contaPadraoId;
   const contaEscolhida = escolhas.contaId !== undefined;
   const contaId = contaEscolhida
     ? escolhas.contaId!
-    : (lido.contaId ?? (lido.contasPossiveis.length > 0 ? null : padroes.contaPadraoId));
+    : (lido.contaId ?? (lido.contasPossiveis.length > 0 ? null : contaPadraoId));
   const contasPossiveis = contaEscolhida ? [] : lido.contasPossiveis;
   const pagoPor = escolhas.pagoPor !== undefined ? escolhas.pagoPor : padroes.euId;
   const data = escolhas.data ?? lido.data;
@@ -88,23 +95,21 @@ export function montarPrevia(
   const bloqueio: Bloqueio | null =
     texto.trim() === ""
       ? "vazio"
-      : lido.tipo === "receita"
-        ? "receita"
-        : valorCentavos === null
-          ? lido.valoresPossiveis.length > 1
-            ? "valor-ambiguo"
-            : "sem-valor"
-          : lido.parcelas > 1 && !escolhas.aVista
-            ? "parcelado"
-            : categoriaId === null
-              ? "sem-categoria"
-              : null;
+      : valorCentavos === null
+        ? lido.valoresPossiveis.length > 1
+          ? "valor-ambiguo"
+          : "sem-valor"
+        : lido.parcelas > 1 && !escolhas.aVista
+          ? "parcelado"
+          : categoriaId === null
+            ? "sem-categoria"
+            : null;
 
   const nomeDaCategoria = catalogo.categorias.find((c) => c.id === categoriaId)?.nome ?? "";
   const novo: NovoLancamento | null =
     bloqueio === null
       ? {
-          tipo: "despesa",
+          tipo,
           valorCentavos: valorCentavos!,
           data,
           // Sem descrição ("50 pix"), vale o nome da categoria
@@ -117,7 +122,7 @@ export function montarPrevia(
 
   return {
     interpretacao: lido,
-    tipo: lido.tipo,
+    tipo,
     valorCentavos,
     valoresPossiveis: lido.valoresPossiveis,
     descricao,

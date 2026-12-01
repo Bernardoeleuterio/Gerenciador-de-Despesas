@@ -3,7 +3,11 @@ import { formatarReais, nomeDoMes, tituloDoDia } from "@/lib/formato";
 import { mesDe } from "@/lib/meses";
 import { agruparPorDia } from "@/lib/resumo";
 
-/** Os gastos do mês, dia a dia, do mais recente para o mais antigo. Tocar num gasto abre a edição. */
+/**
+ * Os gastos e as receitas do mês, dia a dia, do mais recente para o mais
+ * antigo. Tocar num lançamento abre a edição. A receita aparece com "+" e em
+ * verde; o total do dia é só do que se gastou.
+ */
 export function ListaDoMes(props: {
   mes: string;
   lancamentos: Lancamento[];
@@ -33,9 +37,9 @@ export function ListaDoMes(props: {
   }
 
   return (
-    <section aria-labelledby="lista-de-gastos" className="flex flex-col gap-4">
-      <h2 id="lista-de-gastos" className="sr-only">
-        Lista de gastos
+    <section aria-labelledby="lista-do-mes" className="flex flex-col gap-4">
+      <h2 id="lista-do-mes" className="sr-only">
+        Gastos e receitas do mês
       </h2>
       {agruparPorDia(lancamentos).map((dia) => (
         <div key={dia.data}>
@@ -44,15 +48,19 @@ export function ListaDoMes(props: {
             <h3 id={`dia-${dia.data}`} className="text-sm font-semibold">
               {tituloDoDia(dia.data, hoje)}
             </h3>
-            <p className="text-sm text-zinc-500 tabular-nums">
-              <span className="sr-only">Gasto no dia: </span>
-              {formatarReais(dia.despesasCentavos)}
-            </p>
+            {/* Um dia só de receita (o salário caiu, ninguém gastou) não tem gasto a mostrar */}
+            {dia.lancamentos.some((lancamento) => lancamento.tipo === "despesa") && (
+              <p className="text-sm text-zinc-500 tabular-nums">
+                <span className="sr-only">Gasto no dia: </span>
+                {formatarReais(dia.despesasCentavos)}
+              </p>
+            )}
           </div>
           <ul aria-labelledby={`dia-${dia.data}`} className="divide-y divide-zinc-200 dark:divide-zinc-800">
             {dia.lancamentos.map((lancamento) => {
               const daCategoria = categoria.get(lancamento.categoriaId);
               const quemPagou = lancamento.pagoPor ? membro.get(lancamento.pagoPor)?.apelido : undefined;
+              const receita = lancamento.tipo === "receita";
               return (
                 <li
                   key={lancamento.id}
@@ -66,7 +74,7 @@ export function ListaDoMes(props: {
                     onClick={() => onEditar(lancamento)}
                     className="-mx-2 flex w-[calc(100%+1rem)] items-center gap-3 rounded-lg px-2 py-3 text-left hover:bg-zinc-50 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-zinc-900 dark:hover:bg-zinc-900 dark:focus-visible:outline-zinc-100"
                   >
-                    <span className="sr-only">Editar: </span>
+                    <span className="sr-only">{receita ? "Editar receita: " : "Editar: "}</span>
                     <span
                       aria-hidden
                       className="flex size-10 shrink-0 items-center justify-center rounded-full bg-zinc-100 text-lg dark:bg-zinc-800"
@@ -80,7 +88,13 @@ export function ListaDoMes(props: {
                       </span>
                     </span>
                     <span className="shrink-0 text-right">
-                      <span className="block font-semibold tabular-nums">{formatarReais(lancamento.valorCentavos)}</span>
+                      {receita ? (
+                        <span className="block font-semibold text-emerald-700 tabular-nums dark:text-emerald-400">
+                          {`+\u202f${formatarReais(lancamento.valorCentavos)}`}
+                        </span>
+                      ) : (
+                        <span className="block font-semibold tabular-nums">{formatarReais(lancamento.valorCentavos)}</span>
+                      )}
                       {variasPessoas && quemPagou && <span className="block text-sm text-zinc-500">{quemPagou}</span>}
                     </span>
                   </button>

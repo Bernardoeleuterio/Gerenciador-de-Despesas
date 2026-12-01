@@ -75,7 +75,7 @@ test("no uso normal, a CSP não bloqueia nada", async ({ page }) => {
   await page.getByLabel("Novo gasto").press("Enter");
   await expect(page.getByText("Gasto salvo.")).toBeVisible();
   // O resumo (barras com style), a folha de edição e outro mês
-  await page.getByRole("region", { name: "Lista de gastos" }).getByRole("button").first().click();
+  await page.getByRole("region", { name: "Gastos e receitas do mês" }).getByRole("button").first().click();
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Mês anterior" }).click();
   await page.getByRole("link", { name: "Membros" }).click();

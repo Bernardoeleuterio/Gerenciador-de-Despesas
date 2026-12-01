@@ -27,6 +27,8 @@ describe("resumir", () => {
       receitasCentavos: 0,
       saldoCentavos: 0,
       despesasPrevistasCentavos: 0,
+      receitasPrevistasCentavos: 0,
+      saldoPrevistoCentavos: 0,
       porCategoria: [],
       porPessoa: [],
     });
@@ -47,6 +49,32 @@ describe("resumir", () => {
       receitasCentavos: 350_000,
       despesasCentavos: 124_590,
       saldoCentavos: 225_410,
+    });
+  });
+
+  it("o saldo pode ser negativo: gastou mais do que entrou", () => {
+    const resumo = resumir([
+      lancamento({ tipo: "receita", valorCentavos: 100_000 }),
+      lancamento({ valorCentavos: 100_001 }),
+    ]);
+    expect(resumo.saldoCentavos).toBe(-1);
+  });
+
+  it("o previsto fica fora do realizado; o saldo previsto soma os dois", () => {
+    const resumo = resumir([
+      lancamento({ tipo: "receita", valorCentavos: 300_000 }),
+      lancamento({ valorCentavos: 120_000 }),
+      // Uma conta fixa ainda não paga e um salário que ainda não caiu
+      lancamento({ valorCentavos: 21_800, status: "previsto" }),
+      lancamento({ tipo: "receita", valorCentavos: 420_000, status: "previsto" }),
+    ]);
+    expect(resumo).toMatchObject({
+      receitasCentavos: 300_000,
+      despesasCentavos: 120_000,
+      saldoCentavos: 180_000,
+      receitasPrevistasCentavos: 420_000,
+      despesasPrevistasCentavos: 21_800,
+      saldoPrevistoCentavos: 578_200,
     });
   });
 
@@ -130,11 +158,19 @@ describe("os totais fecham entre si, centavo por centavo", () => {
     const resumo = resumir(mes);
     const dias = agruparPorDia(mes);
     const somar = (valores: number[]) => valores.reduce((total, valor) => total + valor, 0);
-    const despesasPagas = somar(
-      mes.filter((l) => l.tipo === "despesa" && l.status === "pago").map((l) => l.valorCentavos),
-    );
+    const soma = (tipo: string, status: string) =>
+      somar(mes.filter((l) => l.tipo === tipo && l.status === status).map((l) => l.valorCentavos));
+    const despesasPagas = soma("despesa", "pago");
 
     expect(resumo.despesasCentavos).toBe(despesasPagas);
+    // O saldo: entrou − saiu, o realizado separado do previsto
+    expect(resumo.receitasCentavos).toBe(soma("receita", "pago"));
+    expect(resumo.saldoCentavos).toBe(soma("receita", "pago") - despesasPagas);
+    expect(resumo.receitasPrevistasCentavos).toBe(soma("receita", "previsto"));
+    expect(resumo.despesasPrevistasCentavos).toBe(soma("despesa", "previsto"));
+    expect(resumo.saldoPrevistoCentavos).toBe(
+      soma("receita", "pago") + soma("receita", "previsto") - despesasPagas - soma("despesa", "previsto"),
+    );
     expect(somar(dias.map((dia) => dia.despesasCentavos))).toBe(resumo.despesasCentavos);
     expect(somar(resumo.porCategoria.map((c) => c.totalCentavos))).toBe(resumo.despesasCentavos);
     expect(somar(resumo.porPessoa.map((p) => p.totalCentavos))).toBe(resumo.despesasCentavos);

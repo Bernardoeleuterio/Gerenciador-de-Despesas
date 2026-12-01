@@ -9,7 +9,7 @@ import { ENDERECO_DA_DEMO, visitanteQueJaEntrou } from "./visitante";
 const HOJE = new Date("2026-11-28T12:00:00-03:00");
 
 function linha(page: Page, texto: string) {
-  return page.getByRole("region", { name: "Lista de gastos" }).getByRole("listitem").filter({ hasText: texto });
+  return page.getByRole("region", { name: "Gastos e receitas do mês" }).getByRole("listitem").filter({ hasText: texto });
 }
 
 /** O total do mês na tela, em centavos — depois que a busca do mês terminou. */
@@ -17,6 +17,25 @@ async function totalDoMes(page: Page): Promise<number> {
   await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
   const texto = await page.getByRole("region", { name: "Gasto no mês" }).getByText(/^R\$/).first().innerText();
   return Number(texto.replace(/[^\d,]/g, "").replace(",", ""));
+}
+
+/** "R$ 1.234,56" → 123456 */
+function centavos(texto: string): number {
+  return Number(texto.replace(/[^\d,]/g, "").replace(",", ""));
+}
+
+/** O saldo na tela, em centavos: entrou, gastou e o resultado (negativo quando faltou). */
+async function lerSaldo(page: Page) {
+  await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+  const texto = (await page.getByRole("group", { name: "Saldo do mês" }).innerText()).replace(/\s+/g, " ");
+  const partes = /Entrou (R\$ [\d.,]+) Gastou (R\$ [\d.,]+) (Sobrou|Faltou) (R\$ [\d.,]+)/.exec(texto);
+  if (!partes) throw new Error(`Saldo fora do formato: ${texto}`);
+  const [, entrou, gastou, sobrouOuFaltou, resultado] = partes;
+  return {
+    entrou: centavos(entrou),
+    gastou: centavos(gastou),
+    resultado: (sobrouOuFaltou === "Faltou" ? -1 : 1) * centavos(resultado),
+  };
 }
 
 async function abrir(page: Page) {
@@ -36,6 +55,25 @@ test("a demo abre com seis meses de gastos de uma família de exemplo", async ({
   }
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Maio de 2026");
   await expect(page.getByText("Nenhum gasto em maio de 2026.")).toBeVisible();
+});
+
+test("todo mês tem o salário do dia 5, e o saldo fecha com a conta: entrou − gastou", async ({ page }) => {
+  await abrir(page);
+  const meses = ["Novembro", "Outubro", "Setembro", "Agosto", "Julho", "Junho"];
+  const faltou: string[] = [];
+  for (const mes of meses) {
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(`${mes} de 2026`);
+    await expect(linha(page, "salário")).toHaveCount(2);
+    const { entrou, gastou, resultado } = await lerSaldo(page);
+    expect(entrou).toBeGreaterThanOrEqual(720_000); // os dois salários, e às vezes um freela
+    expect(gastou).toBe(await totalDoMes(page));
+    expect(resultado).toBe(entrou - gastou);
+    if (resultado < 0) faltou.push(mes);
+    await page.getByRole("button", { name: "Mês anterior" }).click();
+  }
+  // Como numa família de verdade, tem mês que sobra e mês que falta
+  expect(faltou.length).toBeGreaterThan(0);
+  expect(faltou.length).toBeLessThan(meses.length);
 });
 
 test("Restaurar dados de exemplo volta tudo ao começo; Desfazer devolve o que se fez", async ({ page }) => {
@@ -69,7 +107,7 @@ test("duas visitas no mesmo dia encontram a mesma família, centavo por centavo"
   await abrir(outro);
 
   expect(await totalDoMes(outro)).toBe(await totalDoMes(page));
-  const lista = (pagina: Page) => pagina.getByRole("region", { name: "Lista de gastos" }).innerText();
+  const lista = (pagina: Page) => pagina.getByRole("region", { name: "Gastos e receitas do mês" }).innerText();
   expect(await lista(outro)).toBe(await lista(page));
   await outroNavegador.close();
 });

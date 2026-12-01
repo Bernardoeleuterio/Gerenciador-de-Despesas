@@ -12,14 +12,18 @@ export interface TotalPorPessoa {
 }
 
 export interface Resumo {
-  /** Despesas já pagas. */
+  /** Despesas já pagas: o "gasto no mês". */
   despesasCentavos: number;
   /** Receitas já recebidas. */
   receitasCentavos: number;
-  /** Receitas menos despesas, só do que já aconteceu. */
+  /** O realizado: receitas menos despesas, só do que já aconteceu. */
   saldoCentavos: number;
-  /** Despesas previstas (contas fixas ainda não pagas): ficam fora do total. */
+  /** Despesas previstas (contas fixas ainda não pagas): ficam fora do gasto e do saldo. */
   despesasPrevistasCentavos: number;
+  /** Receitas previstas (um salário que ainda não caiu): também ficam de fora. */
+  receitasPrevistasCentavos: number;
+  /** O saldo do fim do mês, se tudo o que está previsto acontecer. */
+  saldoPrevistoCentavos: number;
   /** Despesas pagas por categoria, da maior para a menor. */
   porCategoria: TotalPorCategoria[];
   /** Despesas pagas por pessoa, da maior para a menor. */
@@ -49,6 +53,7 @@ export function resumir(lancamentos: readonly Lancamento[]): Resumo {
   let despesasCentavos = 0;
   let receitasCentavos = 0;
   let despesasPrevistasCentavos = 0;
+  let receitasPrevistasCentavos = 0;
   const porCategoria = new Map<string, number>();
   const porPessoa = new Map<string | null, number>();
 
@@ -57,6 +62,7 @@ export function resumir(lancamentos: readonly Lancamento[]): Resumo {
 
     if (lancamento.status === "previsto") {
       if (lancamento.tipo === "despesa") despesasPrevistasCentavos += valor;
+      else receitasPrevistasCentavos += valor;
       continue;
     }
 
@@ -70,11 +76,14 @@ export function resumir(lancamentos: readonly Lancamento[]): Resumo {
     porPessoa.set(lancamento.pagoPor, (porPessoa.get(lancamento.pagoPor) ?? 0) + valor);
   }
 
+  const saldoCentavos = receitasCentavos - despesasCentavos;
   return {
     despesasCentavos,
     receitasCentavos,
-    saldoCentavos: receitasCentavos - despesasCentavos,
+    saldoCentavos,
     despesasPrevistasCentavos,
+    receitasPrevistasCentavos,
+    saldoPrevistoCentavos: saldoCentavos + receitasPrevistasCentavos - despesasPrevistasCentavos,
     porCategoria: [...porCategoria]
       .map(([categoriaId, totalCentavos]) => ({ categoriaId, totalCentavos }))
       .sort((a, b) => b.totalCentavos - a.totalCentavos || a.categoriaId.localeCompare(b.categoriaId)),

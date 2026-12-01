@@ -18,9 +18,13 @@ export function colocarNaLista(lista: readonly Lancamento[], lancamento: Lancame
 }
 
 /** O que dá para mudar na tela de edição. */
-export type Editavel = Pick<Lancamento, "valorCentavos" | "descricao" | "categoriaId" | "data" | "contaId" | "pagoPor">;
+export type Editavel = Pick<
+  Lancamento,
+  "tipo" | "valorCentavos" | "descricao" | "categoriaId" | "data" | "contaId" | "pagoPor"
+>;
 
-const CAMPOS = ["valorCentavos", "descricao", "categoriaId", "data", "contaId", "pagoPor"] as const;
+// O tipo e a categoria vão juntos: trocar de gasto para receita troca a categoria também
+const CAMPOS = ["tipo", "valorCentavos", "descricao", "categoriaId", "data", "contaId", "pagoPor"] as const;
 
 /** Só o que mudou: é o que vai para o banco. */
 export function oQueMudou(original: Lancamento, editado: Editavel): AlteracaoLancamento {

@@ -38,7 +38,7 @@ test("quem chega vê a entrada, entra como visitante, e Sair volta para ela", as
 test("a faixa fica no alto ao rolar, e o dia preso na lista para logo abaixo dela", async ({ page }) => {
   await entrarComoVisitante(page);
   const faixa = page.getByRole("complementary", { name: "Demonstração" });
-  const titulo = page.getByRole("region", { name: "Lista de gastos" }).locator("h3").nth(2);
+  const titulo = page.getByRole("region", { name: "Gastos e receitas do mês" }).locator("h3").nth(2);
 
   // Rola até o terceiro dia começar 20px acima do fim da faixa: o título dele fica preso
   await titulo.evaluate((h3) => {
@@ -66,7 +66,7 @@ test("a demo só conversa com ela mesma: nenhuma requisição para fora (o aceit
   await page.getByLabel("Novo gasto").fill("50 ifood");
   await page.getByLabel("Novo gasto").press("Enter");
   await expect(page.getByText("Gasto salvo.")).toBeVisible();
-  await page.getByRole("region", { name: "Lista de gastos" }).getByRole("button").first().click();
+  await page.getByRole("region", { name: "Gastos e receitas do mês" }).getByRole("button").first().click();
   await page.getByRole("dialog").getByLabel("Descrição", { exact: true }).fill("ifood de sábado");
   await page.getByRole("dialog").getByRole("button", { name: "Salvar" }).click();
   await expect(page.getByText("Alteração salva.")).toBeVisible();

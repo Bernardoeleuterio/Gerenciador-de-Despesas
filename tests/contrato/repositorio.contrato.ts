@@ -36,12 +36,49 @@ export function testarContrato(criar: () => Promise<Repositorio>) {
     expect((await repo.membros()).map((membro) => membro.id)).toContain(eu.id);
   });
 
-  it("a família começa com as 12 categorias padrão, em ordem alfabética", async () => {
-    const nomes = (await repo.categorias()).map((categoria) => categoria.nome);
-    const esperado = CATEGORIAS_PADRAO.map((categoria) => categoria.nome).sort((a, b) =>
-      a.localeCompare(b, "pt-BR"),
-    );
-    expect(nomes).toEqual(esperado);
+  it("a família começa com as categorias padrão — 12 de despesa e 3 de receita —, em ordem alfabética", async () => {
+    const categorias = (await repo.categorias()).map(({ nome, icone, tipo }) => ({ nome, icone, tipo }));
+    const esperado = [...CATEGORIAS_PADRAO].sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+    expect(categorias).toEqual(esperado);
+    expect(categorias.filter((categoria) => categoria.tipo === "receita")).toHaveLength(3);
+  });
+
+  it("lança uma receita: volta com o tipo, a categoria de receita e quem recebeu", async () => {
+    const eu = await repo.euMesmo();
+    const salario = (await repo.categorias()).find((categoria) => categoria.nome === "Salário")!;
+    const criado = await repo.criarLancamento({
+      ...base,
+      tipo: "receita",
+      valorCentavos: 350_000,
+      descricao: "salário",
+      categoriaId: salario.id,
+    });
+    expect(criado).toMatchObject({ tipo: "receita", categoriaId: salario.id, pagoPor: eu.id, status: "pago" });
+    expect(await repo.lancamentosDoMes("2026-11")).toEqual([criado]);
+  });
+
+  it("recusa receita em categoria de despesa, e gasto em categoria de receita", async () => {
+    const salario = (await repo.categorias()).find((categoria) => categoria.nome === "Salário")!;
+    await expect(repo.criarLancamento({ ...base, tipo: "receita" })).rejects.toMatchObject({ codigo: "invalido" });
+    await expect(repo.criarLancamento({ ...base, categoriaId: salario.id })).rejects.toMatchObject({
+      codigo: "invalido",
+    });
+    expect(await repo.lancamentosDoMes("2026-11")).toEqual([]);
+  });
+
+  it("virar receita só com a categoria junto; os dois juntos, vira", async () => {
+    const salario = (await repo.categorias()).find((categoria) => categoria.nome === "Salário")!;
+    const criado = await repo.criarLancamento(base);
+    await expect(repo.alterarLancamento(criado.id, { tipo: "receita" })).rejects.toMatchObject({ codigo: "invalido" });
+    await expect(repo.alterarLancamento(criado.id, { categoriaId: salario.id })).rejects.toMatchObject({
+      codigo: "invalido",
+    });
+    expect(await repo.lancamentosDoMes("2026-11")).toEqual([criado]);
+
+    const receita = await repo.alterarLancamento(criado.id, { tipo: "receita", categoriaId: salario.id });
+    expect(receita).toEqual({ ...criado, tipo: "receita", categoriaId: salario.id });
+    // E o caminho de volta, como o "desfazer" faz
+    expect(await repo.alterarLancamento(criado.id, { tipo: "despesa", categoriaId: base.categoriaId })).toEqual(criado);
   });
 
   it("o lançamento volta completo: já pago, sem conta, e quem pagou é quem lançou", async () => {

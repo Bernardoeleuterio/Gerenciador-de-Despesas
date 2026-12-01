@@ -7,16 +7,16 @@ import type { Categoria, Conta, Convite, Membro } from "./repositorio";
 
 /**
  * A família de exemplo da demo: seis meses de gastos que parecem de verdade —
- * aluguel no dia 10, mercado todo sábado, delivery no fim de semana, a conta
- * de luz mudando de um mês para o outro.
+ * salário no dia 5, aluguel no dia 10, mercado todo sábado, delivery no fim de
+ * semana, a conta de luz mudando de um mês para o outro.
  *
  * Tudo sai de uma semente: a mesma semente e o mesmo "hoje" dão exatamente os
  * mesmos dados (é o que deixa os prints do README reproduzíveis). Cada mês
  * tem a sua própria semente, então outubro sai sempre igual, em qualquer dia
  * em que a demo abrir.
  *
- * O gerador cresce junto com o app: receitas, contas fixas, parcelas e
- * orçamentos entram nas etapas deles.
+ * O gerador cresce junto com o app: contas fixas, parcelas e orçamentos
+ * entram nas etapas deles.
  */
 
 /** A semente da família de exemplo. */
@@ -29,7 +29,7 @@ type NomeDaCategoria = (typeof CATEGORIAS_PADRAO)[number]["nome"];
 type Quem = "voce" | "ana" | "ninguem";
 type Forma = "pix" | "cartao" | "dinheiro";
 
-/** Um gasto do dia, antes de virar lançamento. */
+/** Um gasto (ou uma receita) do dia, antes de virar lançamento. O tipo vem da categoria. */
 interface Gasto {
   descricao: string;
   categoria: NomeDaCategoria;
@@ -140,6 +140,15 @@ function gastosDoMes(mes: string, semente: number): Map<string, Gasto[]> {
     lancar(sorteio.inteiro(1, 28), { descricao: "chaveiro", categoria: "Outros", centavos: preco(sorteio, 30, 60), forma: "dinheiro", quem: "voce", hora: 13 });
   }
 
+  // O que entra: os dois salários no dia 5 e, de vez em quando, um freela da
+  // Ana. (Depois de todos os gastos, para os gastos de cada mês saírem iguais
+  // aos de antes das receitas.)
+  lancar(5, { descricao: "salário", categoria: "Salário", centavos: 420_000, forma: "pix", quem: "voce", hora: 6 });
+  lancar(5, { descricao: "salário", categoria: "Salário", centavos: 300_000, forma: "pix", quem: "ana", hora: 6 });
+  if (sorteio.chance(0.5)) {
+    lancar(sorteio.inteiro(8, 25), { descricao: "freela", categoria: "Renda extra", centavos: preco(sorteio, 350, 900), forma: "pix", quem: "ana", hora: 18 });
+  }
+
   return porDia;
 }
 
@@ -154,11 +163,11 @@ export function familiaDeExemplo(hoje: string, semente: number = SEMENTE_DO_EXEM
   const voce: Membro = { id: fixo.uuid(), apelido: "Visitante", papel: "admin" };
   const ana: Membro = { id: fixo.uuid(), apelido: "Ana", papel: "membro" };
   const familia = { id: fixo.uuid(), nome: "Família Demo" };
-  const categorias: Categoria[] = CATEGORIAS_PADRAO.map(({ nome, icone }) => ({
+  const categorias: Categoria[] = CATEGORIAS_PADRAO.map(({ nome, icone, tipo }) => ({
     id: fixo.uuid(),
     nome,
     icone,
-    tipo: "despesa",
+    tipo,
   }));
   const conta = (nome: string, tipo: Conta["tipo"], extra: Partial<Conta> = {}): Conta => ({
     id: fixo.uuid(),
@@ -178,7 +187,7 @@ export function familiaDeExemplo(hoje: string, semente: number = SEMENTE_DO_EXEM
   // é um domínio reservado: não é o e-mail de ninguém)
   const convites: Convite[] = [{ id: fixo.uuid(), email: "lucia@example.com", apelido: "Vó Lúcia", papel: "membro" }];
 
-  const categoriaId = new Map(categorias.map((categoria) => [categoria.nome, categoria.id]));
+  const categoria = new Map(categorias.map((item) => [item.nome, item]));
   const pessoa: Record<Quem, string | null> = { voce: voce.id, ana: ana.id, ninguem: null };
 
   const meses = [mesDe(hoje)];
@@ -192,13 +201,14 @@ export function familiaDeExemplo(hoje: string, semente: number = SEMENTE_DO_EXEM
     for (const data of [...porDia.keys()].sort()) {
       if (data > hoje) break; // gasto não tem data no futuro
       for (const gasto of porDia.get(data)!.sort((a, b) => a.hora - b.hora)) {
+        const daCategoria = categoria.get(gasto.categoria)!;
         lancamentos.push({
           id: ids.uuid(),
-          tipo: "despesa",
+          tipo: daCategoria.tipo,
           valorCentavos: gasto.centavos,
           data,
           descricao: gasto.descricao,
-          categoriaId: categoriaId.get(gasto.categoria)!,
+          categoriaId: daCategoria.id,
           contaId: contas[gasto.forma].id,
           pagoPor: pessoa[gasto.quem],
           status: "pago",

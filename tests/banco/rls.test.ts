@@ -7,10 +7,10 @@ import { CATEGORIAS_PADRAO } from "@/lib/dados/categorias-padrao";
 // Postgres de verdade, em memória: a base do Supabase + todas as migrações, em ordem.
 const base = readFileSync(new URL("./supabase-base.sql", import.meta.url), "utf8");
 const pastaMigracoes = fileURLToPath(new URL("../../supabase/migrations/", import.meta.url));
-const migracoes = readdirSync(pastaMigracoes)
+const arquivos = readdirSync(pastaMigracoes)
   .filter((arquivo) => arquivo.endsWith(".sql"))
-  .sort()
-  .map((arquivo) => readFileSync(pastaMigracoes + arquivo, "utf8"));
+  .sort();
+const migracoes = arquivos.map((arquivo) => readFileSync(pastaMigracoes + arquivo, "utf8"));
 
 const TABELAS = ["familias", "membros", "convites", "contas", "categorias", "lancamentos"];
 
@@ -86,23 +86,55 @@ beforeAll(async () => {
 });
 
 describe("schema", () => {
-  it("toda família nasce com as 12 categorias padrão", async () => {
+  it("toda família nasce com as categorias padrão: 12 de despesa e 3 de receita", async () => {
     for (const familia of [FAMILIA_A, FAMILIA_B]) {
-      const { rows } = await db.query<{ total: number }>(
-        "select count(*)::int as total from categorias where familia_id = $1",
+      const { rows } = await db.query<{ tipo: string; total: number }>(
+        "select tipo, count(*)::int as total from categorias where familia_id = $1 group by tipo order by tipo",
         [familia],
       );
-      expect(rows[0].total).toBe(12);
+      expect(rows).toEqual([
+        { tipo: "despesa", total: 12 },
+        { tipo: "receita", total: 3 },
+      ]);
     }
   });
 
   it("as categorias do banco são as mesmas da demo", async () => {
-    const { rows } = await db.query<{ nome: string; icone: string }>(
-      "select nome, icone from categorias where familia_id = $1 order by nome",
+    const { rows } = await db.query<{ nome: string; icone: string; tipo: string }>(
+      "select nome, icone, tipo from categorias where familia_id = $1 order by nome",
       [FAMILIA_A],
     );
     const daDemo = [...CATEGORIAS_PADRAO].sort((a, b) => (a.nome < b.nome ? -1 : 1));
-    expect(rows).toEqual(daDemo.map(({ nome, icone }) => ({ nome, icone })));
+    expect(rows).toEqual(daDemo.map(({ nome, icone, tipo }) => ({ nome, icone, tipo })));
+  });
+
+  it("receita só aponta para categoria de receita, e despesa para categoria de despesa", async () => {
+    const [mercado, salario] = await Promise.all([categoria(FAMILIA_A, "Mercado"), categoria(FAMILIA_A, "Salário")]);
+    const inserir = (tipo: string, categoriaId: string) =>
+      db.query<{ id: string }>(
+        `insert into lancamentos (familia_id, tipo, valor_centavos, data, descricao, categoria_id)
+         values ($1, $2, 350000, current_date, 'teste de tipo', $3) returning id`,
+        [FAMILIA_A, tipo, categoriaId],
+      );
+    await expect(inserir("receita", mercado)).rejects.toThrow(/foreign key constraint/);
+    await expect(inserir("despesa", salario)).rejects.toThrow(/foreign key constraint/);
+
+    const { rows } = await inserir("receita", salario);
+    // Trocar o tipo sem trocar a categoria, não; os dois juntos, sim
+    await expect(db.query("update lancamentos set tipo = 'despesa' where id = $1", [rows[0].id])).rejects.toThrow(
+      /foreign key constraint/,
+    );
+    await db.query("update lancamentos set tipo = 'despesa', categoria_id = $1 where id = $2", [mercado, rows[0].id]);
+    await db.query("delete from lancamentos where id = $1", [rows[0].id]);
+  });
+
+  it("categoria com lançamentos não troca de tipo por baixo deles", async () => {
+    const mercado = await categoria(FAMILIA_A, "Mercado");
+    const { rows } = await lancar({ familia: FAMILIA_A, categoria: mercado });
+    await expect(db.query("update categorias set tipo = 'receita' where id = $1", [mercado])).rejects.toThrow(
+      /foreign key constraint/,
+    );
+    await db.query("delete from lancamentos where id = $1", [rows[0].id]);
   });
 
   it("recusa valor zero, negativo ou acima de R$ 10 milhões", async () => {
@@ -147,7 +179,7 @@ describe("RLS: uma família não enxerga a outra", () => {
   it("não lê categorias nem lançamentos da outra família", async () => {
     await como(ADMIN_A, async () => {
       const categorias = await db.query<{ familia_id: string }>("select familia_id from categorias");
-      expect(categorias.rows).toHaveLength(12);
+      expect(categorias.rows).toHaveLength(CATEGORIAS_PADRAO.length);
       expect(new Set(categorias.rows.map((linha) => linha.familia_id))).toEqual(new Set([FAMILIA_A]));
 
       const lancamento = await db.query("select id from lancamentos where id = $1", [LANCAMENTO_B]);
@@ -471,5 +503,47 @@ describe("tempo real", () => {
       "select relreplident from pg_class where oid = 'public.lancamentos'::regclass",
     );
     expect(identidade[0].relreplident).toBe("d");
+  });
+});
+
+describe("migração das receitas, numa família que já existia", () => {
+  it("a família ganha as 3 categorias de receita; uma que já tinha o nome fica com a dela", async () => {
+    const antigo = new PGlite();
+    await antigo.exec(base);
+    const indice = arquivos.findIndex((arquivo) => arquivo.endsWith("_receitas.sql"));
+    expect(indice).toBeGreaterThan(0);
+    for (const migracao of migracoes.slice(0, indice)) await antigo.exec(migracao);
+
+    // Como estava a produção: famílias só com as categorias de despesa, e
+    // gastos lançados. Uma delas criou uma categoria "Salário" (de despesa).
+    await antigo.exec(`
+      insert into familias (id, nome) values ('${FAMILIA_A}', 'Família A'), ('${FAMILIA_B}', 'Família B');
+      insert into categorias (familia_id, nome, icone) values ('${FAMILIA_B}', 'Salário', '🧾');
+      insert into lancamentos (familia_id, tipo, valor_centavos, data, descricao, categoria_id)
+        select familia_id, 'despesa', 5000, current_date, 'mercado', id from categorias where nome = 'Mercado';
+    `);
+    for (const migracao of migracoes.slice(indice)) await antigo.exec(migracao);
+
+    const receitas = async (familia: string) =>
+      (
+        await antigo.query<{ nome: string; tipo: string }>(
+          "select nome, tipo from categorias where familia_id = $1 and nome in ('Salário', 'Renda extra', 'Outras receitas') order by nome",
+          [familia],
+        )
+      ).rows;
+    expect(await receitas(FAMILIA_A)).toEqual([
+      { nome: "Outras receitas", tipo: "receita" },
+      { nome: "Renda extra", tipo: "receita" },
+      { nome: "Salário", tipo: "receita" },
+    ]);
+    expect(await receitas(FAMILIA_B)).toEqual([
+      { nome: "Outras receitas", tipo: "receita" },
+      { nome: "Renda extra", tipo: "receita" },
+      { nome: "Salário", tipo: "despesa" },
+    ]);
+    // Os gastos de antes continuam lá, valendo
+    const { rows } = await antigo.query<{ total: number }>("select count(*)::int as total from lancamentos");
+    expect(rows[0].total).toBe(2);
+    await antigo.close();
   });
 });

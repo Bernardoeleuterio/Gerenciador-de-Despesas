@@ -62,6 +62,7 @@ describe("colocarNaLista", () => {
 describe("edição", () => {
   const original = lancamento({ valorCentavos: 5_000, contaId: "pix", pagoPor: "ana" });
   const igual = {
+    tipo: original.tipo,
     valorCentavos: original.valorCentavos,
     descricao: original.descricao,
     categoriaId: original.categoriaId,
@@ -80,5 +81,11 @@ describe("edição", () => {
 
   it("desfazer volta só os campos que mudaram, com o valor de antes", () => {
     expect(comoEra(original, { valorCentavos: 4_590, contaId: null })).toEqual({ valorCentavos: 5_000, contaId: "pix" });
+  });
+
+  it("virar receita leva a categoria junto; desfazer volta as duas", () => {
+    const mudancas = oQueMudou(original, { ...igual, tipo: "receita", categoriaId: "salario" });
+    expect(mudancas).toEqual({ tipo: "receita", categoriaId: "salario" });
+    expect(comoEra(original, mudancas)).toEqual({ tipo: "despesa", categoriaId: "mercado" });
   });
 });

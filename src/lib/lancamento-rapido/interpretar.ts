@@ -50,12 +50,22 @@ export interface Interpretacao {
  * pura, sem banco e sem tela — roda igual nos dois modos e no teste.
  *
  * `hoje` é AAAA-MM-DD, no fuso de São Paulo (ver `hojeEmSaoPaulo`).
+ *
+ * O tipo vem do "+" do começo; `tipo`, quando dito (o chip de tipo da tela),
+ * vale mais que o texto — e a categoria é procurada entre as desse tipo.
  */
-export function interpretar(texto: string, hoje: string, catalogo: Catalogo): Interpretacao {
+export function interpretar(
+  texto: string,
+  hoje: string,
+  catalogo: Catalogo,
+  tipoEscolhido?: TipoLancamento,
+): Interpretacao {
   const pedacos = quebrar(texto);
   const usados = new Set<number>();
 
-  const tipo = lerSinal(pedacos, usados);
+  // O "+" sai do texto mesmo quando o chip diz outra coisa: não é valor nem descrição
+  const sinal = lerSinal(pedacos, usados);
+  const tipo = tipoEscolhido ?? sinal;
   const data = lerData(pedacos, usados, hoje) ?? hoje;
   const parcelamento = lerParcelas(pedacos, usados);
   const parcelas = parcelamento?.quantas ?? 1;

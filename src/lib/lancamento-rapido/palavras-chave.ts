@@ -9,6 +9,11 @@ type NomeDaCategoria = (typeof CATEGORIAS_PADRAO)[number]["nome"];
  *
  * As regras que a família ensina ao corrigir uma categoria passam na frente
  * destas. "Outros" não tem palavra: é quando nada casa, e a tela pergunta.
+ * "Outras receitas" tem, porque reembolso e rendimento são receitas de
+ * verdade, e não um "nada casou".
+ *
+ * Uma palavra só vale para o tipo da sua categoria: "+1500 aluguel" é renda
+ * extra, e "1500 aluguel" é moradia.
  */
 export const PALAVRAS_CHAVE: Record<Exclude<NomeDaCategoria, "Outros">, readonly string[]> = {
   Mercado: [
@@ -48,5 +53,14 @@ export const PALAVRAS_CHAVE: Record<Exclude<NomeDaCategoria, "Outros">, readonly
   "Compras e cuidados": [
     "roupa", "sapato", "tênis", "cabelo", "barbeiro", "salão", "manicure", "presente",
     "perfume", "maquiagem", "shopee", "shein", "mercado livre", "amazon",
+  ],
+  Salário: [
+    "salário", "holerite", "adiantamento", "décimo terceiro", "férias", "plr", "pró-labore",
+    "pro labore", "aposentadoria", "inss",
+  ],
+  "Renda extra": ["freela", "freelance", "bico", "venda", "vendi", "comissão", "aluguel", "diária"],
+  "Outras receitas": [
+    "reembolso", "estorno", "devolução", "cashback", "rendimento", "juros", "dividendos",
+    "presente", "prêmio",
   ],
 };

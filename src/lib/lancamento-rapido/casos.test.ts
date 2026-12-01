@@ -7,14 +7,14 @@ import { interpretar, type Catalogo, type Interpretacao } from "./interpretar";
  * digita. Cada linha é um caso; para ensinar um caso novo ao parser, é só
  * acrescentar uma linha aqui.
  *
- * Hoje é quarta-feira, 25/11/2026. As categorias são as 12 padrão (o id é o
- * próprio nome, para ler fácil), e a família tem Pix/débito, dinheiro e dois
- * cartões.
+ * Hoje é quarta-feira, 25/11/2026. As categorias são as padrão — 12 de
+ * despesa e 3 de receita (o id é o próprio nome, para ler fácil) —, e a
+ * família tem Pix/débito, dinheiro e dois cartões.
  */
 const HOJE = "2026-11-25";
 
 const CATALOGO: Catalogo = {
-  categorias: CATEGORIAS_PADRAO.map(({ nome }) => ({ id: nome, nome, tipo: "despesa" as const })),
+  categorias: CATEGORIAS_PADRAO.map(({ nome, tipo }) => ({ id: nome, nome, tipo })),
   contas: [
     { id: "pix", nome: "Pix / débito", tipo: "conta" },
     { id: "dinheiro", nome: "Dinheiro", tipo: "dinheiro" },
@@ -49,7 +49,7 @@ const CASOS: [string, Partial<Interpretacao>][] = [
   ["2.500 aluguel", { valorCentavos: 250_000, descricao: "aluguel", ...categoria("Moradia") }],
   ["120 luz pix", { valorCentavos: 12_000, descricao: "luz", contaId: "pix", ...categoria("Contas da casa") }],
   ["600 geladeira 10x nubank", { valorCentavos: 60_000, descricao: "geladeira", parcelas: 10, contaId: "nubank", ...semCategoria }],
-  ["+3500 salário", { tipo: "receita", valorCentavos: 350_000, descricao: "salário", ...semCategoria }],
+  ["+3500 salário", { tipo: "receita", valorCentavos: 350_000, descricao: "salário", ...categoria("Salário") }],
   ["ifood", { valorCentavos: null, descricao: "ifood", ...categoria("Delivery e restaurantes") }],
 
   // --- Valor em qualquer formato e posição
@@ -101,9 +101,16 @@ const CASOS: [string, Partial<Interpretacao>][] = [
   ["fogão em 10x brastemp 1.200", { valorCentavos: 120_000, descricao: "fogão brastemp", parcelas: 10, ...semCategoria }],
   ["10 x 89 presente inter", { valorCentavos: 8_900, descricao: "presente", parcelas: 10, contaId: "inter", ...categoria("Compras e cuidados") }],
 
-  // --- Receita: "+" no começo
-  ["+ 1.200 freela", { tipo: "receita", valorCentavos: 120_000, descricao: "freela", ...semCategoria }],
-  ["+150 reembolso mercado", { tipo: "receita", valorCentavos: 15_000, descricao: "reembolso mercado", ...semCategoria }],
+  // --- Receita: "+" no começo; a categoria sai só das de receita
+  ["+ 1.200 freela", { tipo: "receita", valorCentavos: 120_000, descricao: "freela", ...categoria("Renda extra") }],
+  ["+150 reembolso mercado", { tipo: "receita", valorCentavos: 15_000, descricao: "reembolso mercado", ...categoria("Outras receitas") }],
+  ["+1500 aluguel dia 5", { tipo: "receita", valorCentavos: 150_000, descricao: "aluguel", data: "2026-11-05", ...categoria("Renda extra") }],
+  ["+4.200,00 salário pix", { tipo: "receita", valorCentavos: 420_000, descricao: "salário", contaId: "pix", ...categoria("Salário") }],
+  ["+2.100 aposentadoria do inss", { tipo: "receita", valorCentavos: 210_000, descricao: "aposentadoria do inss", ...categoria("Salário") }],
+  ["+80 vendi a bicicleta", { tipo: "receita", valorCentavos: 8_000, descricao: "vendi a bicicleta", ...categoria("Renda extra") }],
+  ["+12,37 rendimento", { tipo: "receita", valorCentavos: 1_237, descricao: "rendimento", ...categoria("Outras receitas") }],
+  ["+300 mesada da vó", { tipo: "receita", valorCentavos: 30_000, descricao: "mesada da vó", ...semCategoria }],
+  ["salário 3500", { valorCentavos: 350_000, descricao: "salário", ...semCategoria }],
 
   // --- Mais de um número: só escolhe se algo indica qual é o valor
   ["2 pizzas R$ 80", { valorCentavos: 8_000, descricao: "2 pizzas", ...categoria("Delivery e restaurantes") }],

@@ -68,6 +68,26 @@ describe("interpretar", () => {
     expect(interpretar("+50 reembolso mercado", HOJE, comRegra).categoriaId).toBeNull();
   });
 
+  it("o tipo escolhido no chip vale mais que o '+', e a categoria vem do tipo escolhido", () => {
+    // Sem "+", mas o chip diz receita: "salário" já acha a categoria de receita
+    expect(interpretar("3500 salário", HOJE, CATALOGO, "receita")).toMatchObject({
+      tipo: "receita",
+      valorCentavos: 350_000,
+      categoriaId: "salario",
+    });
+    // Com "+", mas o chip diz gasto: o "+" sai do valor e não vira descrição
+    expect(interpretar("+50 mercado", HOJE, CATALOGO, "despesa")).toMatchObject({
+      tipo: "despesa",
+      valorCentavos: 5_000,
+      descricao: "mercado",
+      categoriaId: "mercado",
+    });
+    expect(interpretar("+ 50 mercado", HOJE, CATALOGO, "despesa")).toMatchObject({
+      valorCentavos: 5_000,
+      descricao: "mercado",
+    });
+  });
+
   it("forma de pagamento sem conta daquele tipo: sai da descrição, e a conta fica para a tela", () => {
     expect(interpretar("50 mercado pix", HOJE, CATALOGO)).toMatchObject({
       descricao: "mercado",

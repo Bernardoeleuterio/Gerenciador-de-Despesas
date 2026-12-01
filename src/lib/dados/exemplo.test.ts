@@ -13,6 +13,7 @@ const MESES = ["2026-06", "2026-07", "2026-08", "2026-09", "2026-10", "2026-11"]
 const exemplo = familiaDeExemplo(HOJE);
 
 const categoria = new Map(exemplo.categorias.map((item) => [item.id, item.nome]));
+const tipoDaCategoria = new Map(exemplo.categorias.map((item) => [item.id, item.tipo]));
 const doMes = (estado: EstadoDemo, mes: string) => estado.lancamentos.filter((l) => mesDe(l.data) === mes);
 /** O mês sem a ordem de criação, que depende de quantos meses vieram antes. */
 const semSequencia = (estado: EstadoDemo, mes: string) =>
@@ -54,6 +55,8 @@ describe("família de exemplo", () => {
     for (const { id, sequencia, ...lancamento } of exemplo.lancamentos) {
       expect(() => validarNovoLancamento(lancamento)).not.toThrow();
       expect(categoria.has(lancamento.categoriaId)).toBe(true);
+      // Receita em categoria de receita, gasto em categoria de despesa (a FK do banco)
+      expect(tipoDaCategoria.get(lancamento.categoriaId)).toBe(lancamento.tipo);
       expect(lancamento.contaId === null || contas.has(lancamento.contaId)).toBe(true);
       expect(lancamento.pagoPor === null || membros.has(lancamento.pagoPor)).toBe(true);
       expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
@@ -66,7 +69,10 @@ describe("família de exemplo", () => {
   it("as descrições são as que alguém digitaria: o parser chega na mesma categoria", () => {
     const catalogo = { categorias: exemplo.categorias, contas: exemplo.contas, regras: [] };
     for (const lancamento of exemplo.lancamentos) {
-      const entendido = interpretar(lancamento.descricao, HOJE, catalogo);
+      // A receita, a pessoa digita com o "+" na frente
+      const digitado = lancamento.tipo === "receita" ? `+${lancamento.descricao}` : lancamento.descricao;
+      const entendido = interpretar(digitado, HOJE, catalogo);
+      expect(entendido.tipo, digitado).toBe(lancamento.tipo);
       const esperada = categoria.get(lancamento.categoriaId) === "Outros" ? null : lancamento.categoriaId;
       expect(entendido.categoriaId, lancamento.descricao).toBe(esperada);
     }
@@ -87,6 +93,21 @@ describe("família de exemplo: parece de verdade", () => {
     const mercado = descritos(mes, "mercado");
     expect(mercado.length).toBeGreaterThanOrEqual(4);
     expect(mercado.every((l) => diaDaSemana(l.data) === 6)).toBe(true);
+  });
+
+  it.each(MESES)("%s: os dois salários caem no dia 5", (mes) => {
+    const salarios = descritos(mes, "salário");
+    expect(salarios.map((l) => l.data)).toEqual([`${mes}-05`, `${mes}-05`]);
+    expect(new Set(salarios.map((l) => l.pagoPor))).toEqual(new Set(exemplo.membros.map((membro) => membro.id)));
+    expect(salarios.every((l) => l.tipo === "receita" && categoria.get(l.categoriaId) === "Salário")).toBe(true);
+  });
+
+  it("o saldo varia como o de uma família de verdade: tem mês que sobra e mês que falta", () => {
+    const saldos = completos.map((mes) => resumir(doMes(exemplo, mes)).saldoCentavos);
+    expect(saldos.some((saldo) => saldo > 0)).toBe(true);
+    expect(saldos.some((saldo) => saldo < 0)).toBe(true);
+    // Nada absurdo: nem sobra nem falta mais de R$ 2.000
+    expect(saldos.every((saldo) => Math.abs(saldo) < 200_000)).toBe(true);
   });
 
   it.each(completos)("%s: entre R$ 4.500 e R$ 9.000 no mês", (mes) => {

@@ -9,6 +9,8 @@ const CATALOGO: Catalogo = {
     { id: "delivery", nome: "Delivery e restaurantes", tipo: "despesa" },
     { id: "saude", nome: "Saúde", tipo: "despesa" },
     { id: "outros", nome: "Outros", tipo: "despesa" },
+    { id: "salario", nome: "Salário", tipo: "receita" },
+    { id: "outras-receitas", nome: "Outras receitas", tipo: "receita" },
   ],
   contas: [
     { id: "pix", nome: "Pix / débito", tipo: "conta" },
@@ -62,8 +64,56 @@ describe("montarPrevia", () => {
     });
   });
 
-  it("receita ainda não salva", () => {
-    expect(previa("+3500 salário")).toMatchObject({ tipo: "receita", bloqueio: "receita", novo: null });
+  it("'+3500 salário': receita pronta para salvar, recebida por quem lança", () => {
+    expect(previa("+3500 salário")).toMatchObject({
+      tipo: "receita",
+      bloqueio: null,
+      novo: {
+        tipo: "receita",
+        valorCentavos: 350_000,
+        descricao: "salário",
+        categoriaId: "salario",
+        contaId: "pix",
+        pagoPor: "eu",
+      },
+    });
+  });
+
+  it("o chip de tipo vale mais que o texto, nos dois sentidos", () => {
+    expect(previa("3500 salário", { tipo: "receita" }).novo).toMatchObject({
+      tipo: "receita",
+      categoriaId: "salario",
+    });
+    expect(previa("+50 mercado", { tipo: "despesa" }).novo).toMatchObject({
+      tipo: "despesa",
+      valorCentavos: 5_000,
+      categoriaId: "mercado",
+    });
+  });
+
+  it("receita em que nada casou: vai para 'Outras receitas', marcado como chute", () => {
+    expect(previa("+300 mesada")).toMatchObject({
+      categoriaId: "outras-receitas",
+      categoriaPor: null,
+      novo: { tipo: "receita", categoriaId: "outras-receitas" },
+    });
+  });
+
+  it("a categoria escolhida no chip fica para trás quando o tipo muda", () => {
+    // Tinha escolhido "Mercado"; virou receita: Mercado não é de receita
+    expect(previa("50 bolsa", { categoriaId: "mercado", tipo: "receita" })).toMatchObject({
+      categoriaId: "outras-receitas",
+      categoriaPor: null,
+    });
+  });
+
+  it("a conta de sempre é um cartão: a receita fica sem conta, e o gasto usa o cartão", () => {
+    const noCartao = (texto: string) =>
+      montarPrevia(texto, HOJE, CATALOGO, { euId: "eu", contaPadraoId: "nubank" });
+    expect(noCartao("+3500 salário").novo).toMatchObject({ tipo: "receita", contaId: null });
+    expect(noCartao("50 ifood").novo).toMatchObject({ tipo: "despesa", contaId: "nubank" });
+    // Dita no texto, vale
+    expect(noCartao("+20 estorno nubank").novo).toMatchObject({ contaId: "nubank" });
   });
 
   it("compra parcelada só salva se a pessoa aceitar à vista", () => {

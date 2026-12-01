@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { CATEGORIAS_PADRAO } from "@/lib/dados/categorias-padrao";
 import { CHAVE_DEMO, RepositorioDemo, type Armazenamento, type OutrasAbas } from "@/lib/dados/demo";
+import type { Categoria } from "@/lib/dados/repositorio";
 import { testarContrato } from "./repositorio.contrato";
 
 class ArmazenamentoEmMemoria implements Armazenamento {
@@ -54,9 +56,23 @@ describe("RepositorioDemo no navegador", () => {
       const armazenamento = new ArmazenamentoEmMemoria();
       armazenamento.setItem(CHAVE_DEMO, lixo);
       const repo = new RepositorioDemo(armazenamento);
-      expect(await repo.categorias()).toHaveLength(12);
+      expect(await repo.categorias()).toHaveLength(CATEGORIAS_PADRAO.length);
       expect(await repo.lancamentosDoMes("2026-11")).toEqual([]);
     }
+  });
+
+  it("guardado antes das receitas (versão 1): começa de novo, já com as categorias de receita", async () => {
+    const armazenamento = new ArmazenamentoEmMemoria();
+    await lancamento(new RepositorioDemo(armazenamento));
+    const antigo = JSON.parse(armazenamento.getItem(CHAVE_DEMO)!);
+    armazenamento.setItem(
+      CHAVE_DEMO,
+      JSON.stringify({ ...antigo, versao: 1, categorias: antigo.categorias.filter((c: Categoria) => c.tipo === "despesa") }),
+    );
+
+    const repo = new RepositorioDemo(armazenamento);
+    expect((await repo.categorias()).filter((categoria) => categoria.tipo === "receita")).toHaveLength(3);
+    expect(await repo.lancamentosDoMes("2026-11")).toEqual([]);
   });
 
   it("se o navegador não deixa guardar, a demo segue funcionando em memória", async () => {

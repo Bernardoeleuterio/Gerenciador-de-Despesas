@@ -17,6 +17,7 @@ import {
   type Membro,
   type NovoLancamento,
   type Regra,
+  type TipoLancamento,
 } from "@/lib/dados";
 import { comMaiuscula, nomeDoMes } from "@/lib/formato";
 import { hojeEmSaoPaulo } from "@/lib/lancamento-rapido";
@@ -71,6 +72,12 @@ function guardarUltimaConta(contaId: string): void {
     // Navegador sem armazenamento: só perde a conta de sempre
   }
 }
+
+/** O aviso fala do que foi lançado: "Gasto salvo.", "Receita salva.". */
+const AVISOS: Record<TipoLancamento, Record<"salvo" | "desfeito" | "excluido" | "movido", string>> = {
+  despesa: { salvo: "Gasto salvo", desfeito: "Gasto desfeito", excluido: "Gasto excluído", movido: "Gasto movido" },
+  receita: { salvo: "Receita salva", desfeito: "Receita desfeita", excluido: "Receita excluída", movido: "Receita movida" },
+};
 
 /** Para criar de novo um lançamento excluído (o "desfazer" da exclusão). */
 function comoNovo(lancamento: Lancamento): NovoLancamento {
@@ -262,7 +269,7 @@ export function TelaInicial() {
       try {
         await (await obterRepositorio()).excluirLancamento(criado.id);
         mudarAqui((dados) => ({ ...dados, lancamentos: dados.lancamentos.filter((l) => l.id !== criado.id) }));
-        setAviso({ chave: `${criado.id}-desfeito`, texto: "Gasto desfeito." });
+        setAviso({ chave: `${criado.id}-desfeito`, texto: `${AVISOS[criado.tipo].desfeito}.` });
       } catch (erro) {
         setAviso({ chave: `${criado.id}-erro`, texto: mensagemDoErro(erro) });
       }
@@ -304,17 +311,20 @@ export function TelaInicial() {
   const salvar = useCallback(
     async (novo: NovoLancamento) => {
       const criado = await (await obterRepositorio()).criarLancamento(novo);
-      if (novo.contaId) guardarUltimaConta(novo.contaId);
+      // A conta de sempre é a de onde sai o dinheiro: a de uma receita não conta
+      const contaDeGasto = novo.tipo === "despesa" ? novo.contaId : null;
+      if (contaDeGasto) guardarUltimaConta(contaDeGasto);
       mudarAqui((dados) => ({
         ...dados,
-        contaPadraoId: novo.contaId ?? dados.contaPadraoId,
+        contaPadraoId: contaDeGasto ?? dados.contaPadraoId,
         lancamentos: colocarNaLista(dados.lancamentos, criado, dados.mes),
       }));
       setRecente(criado.id);
       const mes = mesDe(criado.data);
+      const salvo = AVISOS[criado.tipo].salvo;
       setAviso({
         chave: criado.id,
-        texto: mes === mesNaTela ? "Gasto salvo." : `Gasto salvo em ${nomeDoMes(mes)}.`,
+        texto: mes === mesNaTela ? `${salvo}.` : `${salvo} em ${nomeDoMes(mes)}.`,
         desfazer: () => void desfazerCriacao(criado),
       });
     },
@@ -330,7 +340,8 @@ export function TelaInicial() {
       const mes = mesDe(alterado.data);
       setAviso({
         chave: `${alterado.id}-${Date.now()}`,
-        texto: mes === mesDe(original.data) ? "Alteração salva." : `Gasto movido para ${nomeDoMes(mes)}.`,
+        texto:
+          mes === mesDe(original.data) ? "Alteração salva." : `${AVISOS[alterado.tipo].movido} para ${nomeDoMes(mes)}.`,
         desfazer: () => void desfazerAlteracao(original, mudancas),
       });
     },
@@ -344,7 +355,7 @@ export function TelaInicial() {
       setEditando(null);
       setAviso({
         chave: `${lancamento.id}-excluido`,
-        texto: "Gasto excluído.",
+        texto: `${AVISOS[lancamento.tipo].excluido}.`,
         desfazer: () => void desfazerExclusao(lancamento),
       });
     },
@@ -513,6 +524,7 @@ export function TelaInicial() {
           membros={dados.membros}
           categorias={dados.categorias}
           contas={dados.contas}
+          regras={dados.regras}
           onSalvar={(mudancas) => alterar(editando, mudancas)}
           onExcluir={() => excluir(editando)}
           onFechar={() => setEditando(null)}

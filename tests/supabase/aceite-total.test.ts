@@ -14,6 +14,9 @@ import { novaPessoa, supabaseLocal } from "./local";
  * com mais lançamentos do que cabem numa resposta da API (1.000), centavos
  * quebrados, valores enormes, receitas, previstos e lançamentos na beirada
  * do mês. Roda no CI, com o Supabase local.
+ *
+ * E o da Etapa 9, no mesmo mês: "um mês de teste com receitas e despesas
+ * fecha no saldo esperado" — o realizado e o previsto, cada um com o seu SQL.
  */
 const local = supabaseLocal();
 const bancoUrl = process.env.SUPABASE_TESTE_BANCO_URL;
@@ -48,24 +51,33 @@ describe.runIf(local && bancoUrl)("aceite: o total bate com o select sum(...) do
       if (error) throw error;
       return data.map((linha: { id: string }) => linha.id);
     };
-    const [categorias, contas, membros] = await Promise.all(
-      ["categorias", "contas", "membros"].map(daFamilia),
-    );
+    const [contas, membros] = await Promise.all(["contas", "membros"].map(daFamilia));
+    const { data: categorias, error } = await local!.admin
+      .from("categorias")
+      .select("id, tipo")
+      .eq("familia_id", familia);
+    if (error) throw error;
+    // A receita vai para uma categoria de receita, e o gasto para uma de despesa (a FK confere)
+    const doTipo = (tipo: string) => categorias.filter((categoria) => categoria.tipo === tipo).map((c) => c.id);
+    const categoriasDo = { despesa: doTipo("despesa"), receita: doTipo("receita") };
 
     const sorteio = sorteador(7);
-    const lancamento = (data: string) => ({
-      familia_id: familia,
-      tipo: sorteio.um(["despesa", "despesa", "despesa", "despesa", "receita"]),
-      status: sorteio.um(["pago", "pago", "pago", "pago", "previsto"]),
-      // Centavos quebrados de todo tipo, e de vez em quando um valor enorme
-      valor_centavos:
-        sorteio.inteiro(0, 30) === 0 ? sorteio.inteiro(100_000_000, 1_000_000_000) : sorteio.inteiro(1, 99_999),
-      data,
-      descricao: `lançamento ${sorteio.inteiro(1, 999)}`,
-      categoria_id: sorteio.um(categorias),
-      conta_id: sorteio.um([...contas, null]),
-      pago_por: sorteio.um([...membros, null]),
-    });
+    const lancamento = (data: string) => {
+      const tipo = sorteio.um(["despesa", "despesa", "despesa", "despesa", "receita"] as const);
+      return {
+        familia_id: familia,
+        tipo,
+        status: sorteio.um(["pago", "pago", "pago", "pago", "previsto"]),
+        // Centavos quebrados de todo tipo, e de vez em quando um valor enorme
+        valor_centavos:
+          sorteio.inteiro(0, 30) === 0 ? sorteio.inteiro(100_000_000, 1_000_000_000) : sorteio.inteiro(1, 99_999),
+        data,
+        descricao: `lançamento ${sorteio.inteiro(1, 999)}`,
+        categoria_id: sorteio.um(categoriasDo[tipo]),
+        conta_id: sorteio.um([...contas, null]),
+        pago_por: sorteio.um([...membros, null]),
+      };
+    };
     const dia = () => `2026-11-${String(sorteio.inteiro(1, 30)).padStart(2, "0")}`;
     const linhas = [
       ...Array.from({ length: NO_MES }, () => lancamento(dia())),
@@ -128,5 +140,32 @@ describe.runIf(local && bancoUrl)("aceite: o total bate com o select sum(...) do
       comoMapa(porCategoria),
     );
     expect(new Map(resumo.porPessoa.map((p) => [p.membroId, p.totalCentavos]))).toEqual(comoMapa(porPessoa));
+  });
+
+  it("o saldo fecha: entrou − saiu, o realizado e o previsto, cada um com o seu select sum(...)", async () => {
+    const [banco] = await sql<Record<string, string>>(`
+      select
+        coalesce(sum(valor_centavos) filter (where tipo = 'receita' and status = 'pago'), 0)::text as receitas,
+        coalesce(sum(valor_centavos) filter (where tipo = 'despesa' and status = 'pago'), 0)::text as despesas,
+        coalesce(sum(valor_centavos) filter (where tipo = 'receita' and status = 'previsto'), 0)::text as receitas_previstas,
+        coalesce(sum(valor_centavos) filter (where tipo = 'despesa' and status = 'previsto'), 0)::text as despesas_previstas,
+        coalesce(sum(case when tipo = 'receita' then valor_centavos else -valor_centavos end)
+          filter (where status = 'pago'), 0)::text as saldo,
+        coalesce(sum(case when tipo = 'receita' then valor_centavos else -valor_centavos end), 0)::text as saldo_previsto
+      from public.lancamentos
+      where familia_id = $1 and data >= '2026-11-01' and data < '2026-12-01'`);
+
+    const resumo = resumir(lancamentos);
+    // O mês sorteado tem de tudo: receitas e previstos dos dois tipos
+    expect(Number(banco.receitas)).toBeGreaterThan(0);
+    expect(Number(banco.receitas_previstas)).toBeGreaterThan(0);
+    expect({
+      receitas: resumo.receitasCentavos,
+      despesas: resumo.despesasCentavos,
+      receitas_previstas: resumo.receitasPrevistasCentavos,
+      despesas_previstas: resumo.despesasPrevistasCentavos,
+      saldo: resumo.saldoCentavos,
+      saldo_previsto: resumo.saldoPrevistoCentavos,
+    }).toEqual(Object.fromEntries(Object.entries(banco).map(([chave, valor]) => [chave, Number(valor)])));
   });
 });

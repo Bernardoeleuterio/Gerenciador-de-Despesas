@@ -8,7 +8,7 @@ function campo(page: Page) {
 }
 
 function linha(page: Page, texto: string) {
-  return page.getByRole("region", { name: "Lista de gastos" }).getByRole("listitem").filter({ hasText: texto });
+  return page.getByRole("region", { name: "Gastos e receitas do mês" }).getByRole("listitem").filter({ hasText: texto });
 }
 
 test.beforeEach(async ({ page, context }) => {

@@ -3,7 +3,9 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { mensagemDoErro } from "@/componentes/erros";
 import { botaoDiscreto, botaoPerigo, botaoPrincipal, campo } from "@/componentes/estilos";
-import type { AlteracaoLancamento, Categoria, Conta, Lancamento, Membro } from "@/lib/dados";
+import { CATEGORIA_QUANDO_NADA_CASA } from "@/lib/dados/categorias-padrao";
+import type { AlteracaoLancamento, Categoria, Conta, Lancamento, Membro, Regra, TipoLancamento } from "@/lib/dados";
+import { interpretar } from "@/lib/lancamento-rapido";
 import { lerNumero, valorValido } from "@/lib/lancamento-rapido/valor";
 import { oQueMudou } from "./lista";
 
@@ -27,9 +29,23 @@ function Campo(props: { id: string; rotulo: string; children: ReactNode }) {
   );
 }
 
+const TIPOS: { tipo: TipoLancamento; nome: string; marcado: string }[] = [
+  {
+    tipo: "despesa",
+    nome: "Gasto",
+    marcado: "peer-checked:bg-zinc-900 peer-checked:text-white dark:peer-checked:bg-zinc-100 dark:peer-checked:text-zinc-900",
+  },
+  {
+    tipo: "receita",
+    nome: "Receita",
+    marcado:
+      "peer-checked:bg-emerald-700 peer-checked:text-white dark:peer-checked:bg-emerald-400 dark:peer-checked:text-emerald-950",
+  },
+];
+
 /**
- * A edição de um gasto, numa folha que sobe de baixo. Salvar e excluir não
- * pedem confirmação: o aviso que aparece depois tem "Desfazer".
+ * A edição de um gasto ou de uma receita, numa folha que sobe de baixo. Salvar
+ * e excluir não pedem confirmação: o aviso que aparece depois tem "Desfazer".
  */
 export function EditarLancamento(props: {
   lancamento: Lancamento;
@@ -37,17 +53,19 @@ export function EditarLancamento(props: {
   membros: Membro[];
   categorias: Categoria[];
   contas: Conta[];
+  regras: Regra[];
   onSalvar: (mudancas: AlteracaoLancamento) => Promise<void>;
   onExcluir: () => Promise<void>;
   onFechar: () => void;
 }) {
-  const { lancamento, hoje, membros, categorias, contas, onSalvar, onExcluir, onFechar } = props;
+  const { lancamento, hoje, membros, categorias, contas, regras, onSalvar, onExcluir, onFechar } = props;
   const id = useId();
   const folha = useRef<HTMLDialogElement>(null);
   const campoValor = useRef<HTMLInputElement>(null);
   const campoDescricao = useRef<HTMLInputElement>(null);
   const campoData = useRef<HTMLInputElement>(null);
 
+  const [tipo, setTipo] = useState(lancamento.tipo);
   const [valor, setValor] = useState(() => valorNoCampo(lancamento.valorCentavos));
   const [descricao, setDescricao] = useState(lancamento.descricao);
   const [categoriaId, setCategoriaId] = useState(lancamento.categoriaId);
@@ -64,8 +82,19 @@ export function EditarLancamento(props: {
     return () => elemento?.close();
   }, []);
 
-  // Despesa só vai para categoria de despesa (e a atual sempre aparece)
-  const opcoes = categorias.filter((item) => item.tipo === lancamento.tipo || item.id === lancamento.categoriaId);
+  // Gasto só vai para categoria de despesa, e receita para de receita
+  const opcoes = categorias.filter((item) => item.tipo === tipo);
+  const receita = tipo === "receita";
+
+  // Trocou o tipo: a categoria vira a que o texto da descrição indica no tipo
+  // novo (ou a de "nada casou"). Voltou ao tipo de antes: volta a categoria de antes.
+  function trocarTipo(novo: TipoLancamento) {
+    setTipo(novo);
+    if (novo === lancamento.tipo) return setCategoriaId(lancamento.categoriaId);
+    const pelaDescricao = interpretar(descricao, hoje, { categorias, contas, regras }, novo).categoriaId;
+    const seNadaCasar = categorias.find((item) => item.tipo === novo && item.nome === CATEGORIA_QUANDO_NADA_CASA[novo]);
+    setCategoriaId(pelaDescricao ?? seNadaCasar?.id ?? categorias.find((item) => item.tipo === novo)?.id ?? "");
+  }
   // Gasto é de hoje para trás; um futuro (parcela, conta fixa) pode ficar onde está
   const ultimoDia = lancamento.data > hoje ? lancamento.data : hoje;
 
@@ -90,10 +119,13 @@ export function EditarLancamento(props: {
     evento.preventDefault();
     const numero = lerNumero(valor.trim().replace(/^r\$\s*/i, ""));
     if (!numero || !valorValido(numero.centavos)) return recusar("valor", "Escreva o valor como 50 ou 50,90.");
-    if (!descricao.trim()) return recusar("descricao", "Escreva o que foi o gasto.");
+    if (!descricao.trim()) {
+      return recusar("descricao", receita ? "Escreva de onde veio a receita." : "Escreva o que foi o gasto.");
+    }
     if (!data || data > ultimoDia) return recusar("data", "Escolha um dia até hoje.");
 
     const mudancas = oQueMudou(lancamento, {
+      tipo,
       valorCentavos: numero.centavos,
       descricao: descricao.trim(),
       categoriaId,
@@ -130,12 +162,34 @@ export function EditarLancamento(props: {
       >
         <div className="flex items-center justify-between gap-3">
           <h2 id={`${id}-titulo`} className="text-lg font-semibold">
-            Editar gasto
+            {receita ? "Editar receita" : "Editar gasto"}
           </h2>
           <button type="button" className={`${botaoDiscreto} -mr-3`} onClick={onFechar} disabled={ocupado}>
             Fechar
           </button>
         </div>
+
+        <fieldset>
+          <legend className="sr-only">Tipo</legend>
+          <div className="grid grid-cols-2 gap-1 rounded-lg border border-zinc-300 p-1 text-sm dark:border-zinc-700">
+            {TIPOS.map((opcao) => (
+              <label key={opcao.tipo}>
+                <input
+                  type="radio"
+                  name={`${id}-tipo`}
+                  className="peer sr-only"
+                  checked={tipo === opcao.tipo}
+                  onChange={() => trocarTipo(opcao.tipo)}
+                />
+                <span
+                  className={`flex cursor-pointer items-center justify-center rounded-md px-3 py-1.5 font-medium text-zinc-600 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-zinc-900 dark:text-zinc-400 dark:peer-focus-visible:outline-zinc-100 ${opcao.marcado}`}
+                >
+                  {opcao.nome}
+                </span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
 
         <div className="grid grid-cols-2 gap-3">
           <Campo id={`${id}-valor`} rotulo="Valor (R$)">
@@ -201,7 +255,7 @@ export function EditarLancamento(props: {
               <option value="">Sem conta</option>
             </select>
           </Campo>
-          <Campo id={`${id}-quem-pagou`} rotulo="Quem pagou">
+          <Campo id={`${id}-quem-pagou`} rotulo={receita ? "Quem recebeu" : "Quem pagou"}>
             <select id={`${id}-quem-pagou`} className={campo} value={pagoPor} onChange={(evento) => setPagoPor(evento.target.value)}>
               {membros.map((membro) => (
                 <option key={membro.id} value={membro.id}>

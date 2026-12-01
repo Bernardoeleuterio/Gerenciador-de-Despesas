@@ -4,7 +4,7 @@ import { useState, type ReactNode } from "react";
 import { botaoDiscreto } from "@/componentes/estilos";
 import type { Categoria, Lancamento, Membro } from "@/lib/dados";
 import { formatarReais } from "@/lib/formato";
-import { resumir } from "@/lib/resumo";
+import { resumir, type Resumo } from "@/lib/resumo";
 
 /** Quantas categorias aparecem antes de "Mais N categorias". */
 const CATEGORIAS_DE_CARA = 3;
@@ -24,8 +24,9 @@ function parteDoMes(centavos: number, total: number): string {
 }
 
 /**
- * O mês em números: o total gasto e, embaixo, por categoria e por pessoa.
- * Tudo sai do resumir(), na hora, a partir dos lançamentos do mês.
+ * O mês em números: o total gasto, o saldo (quando há receita) e, embaixo, o
+ * gasto por categoria e por pessoa. Tudo sai do resumir(), na hora, a partir
+ * dos lançamentos do mês.
  */
 export function ResumoDoMes(props: { lancamentos: Lancamento[]; categorias: Categoria[]; membros: Membro[] }) {
   const { lancamentos, categorias, membros } = props;
@@ -33,6 +34,9 @@ export function ResumoDoMes(props: { lancamentos: Lancamento[]; categorias: Cate
 
   const resumo = resumir(lancamentos);
   const total = resumo.despesasCentavos;
+  // Sem nenhuma receita, o saldo seria só o gasto com sinal trocado: no lugar
+  // dele, a tela ensina a lançar o que entrou
+  const temReceita = resumo.receitasCentavos > 0 || resumo.receitasPrevistasCentavos > 0;
   const categoria = new Map(categorias.map((item) => [item.id, item]));
   const membro = new Map(membros.map((item) => [item.id, item]));
 
@@ -58,7 +62,16 @@ export function ResumoDoMes(props: { lancamentos: Lancamento[]; categorias: Cate
         <p className="mt-1 text-[clamp(2.5rem,12vw,3rem)] leading-none font-semibold tracking-tight">
           {formatarReais(total)}
         </p>
+        {!temReceita && total > 0 && (
+          <p className="mt-3 text-sm text-zinc-500">
+            Lance o que entrou no mês, como{" "}
+            <span className="font-medium whitespace-nowrap text-zinc-700 dark:text-zinc-300">+3500 salário</span>, e o
+            saldo aparece aqui.
+          </p>
+        )}
       </div>
+
+      {temReceita && <SaldoDoMes resumo={resumo} />}
 
       {total > 0 && (
         <Barras titulo="Por categoria" linhas={todas ? porCategoria : porCategoria.slice(0, CATEGORIAS_DE_CARA)} total={total}>
@@ -77,6 +90,63 @@ export function ResumoDoMes(props: { lancamentos: Lancamento[]; categorias: Cate
 
       {total > 0 && membros.length > 1 && <Barras titulo="Por pessoa" linhas={porPessoa} total={total} />}
     </section>
+  );
+}
+
+/**
+ * O saldo como uma conta de recibo: entrou, gastou e o que sobrou (ou faltou).
+ * É o realizado. O previsto (uma conta fixa ainda não paga, um salário que
+ * ainda não caiu) vem embaixo, à parte, só quando existe.
+ */
+function SaldoDoMes({ resumo }: { resumo: Resumo }) {
+  const previsto = resumo.receitasPrevistasCentavos > 0 || resumo.despesasPrevistasCentavos > 0;
+  const sobra = (centavos: number) => (centavos < 0 ? "Faltou" : "Sobrou");
+
+  return (
+    <div role="group" aria-labelledby="saldo-do-mes" className="flex flex-col gap-2">
+      <h3 id="saldo-do-mes" className="text-sm font-medium text-zinc-500">
+        Saldo do mês
+      </h3>
+      <dl className="flex flex-col gap-1.5">
+        <LinhaDoSaldo nome="Entrou" centavos={resumo.receitasCentavos} entrada />
+        <LinhaDoSaldo nome="Gastou" centavos={resumo.despesasCentavos} />
+        <LinhaDoSaldo nome={sobra(resumo.saldoCentavos)} centavos={Math.abs(resumo.saldoCentavos)} resultado />
+        {previsto && resumo.receitasPrevistasCentavos > 0 && (
+          <LinhaDoSaldo nome="Ainda a receber" centavos={resumo.receitasPrevistasCentavos} />
+        )}
+        {previsto && resumo.despesasPrevistasCentavos > 0 && (
+          <LinhaDoSaldo nome="Ainda a pagar" centavos={resumo.despesasPrevistasCentavos} />
+        )}
+        {previsto && (
+          <LinhaDoSaldo
+            nome={`Deve ${sobra(resumo.saldoPrevistoCentavos) === "Faltou" ? "faltar" : "sobrar"} no fim do mês`}
+            centavos={Math.abs(resumo.saldoPrevistoCentavos)}
+            resultado
+          />
+        )}
+      </dl>
+    </div>
+  );
+}
+
+/** Uma linha da conta: o nome à esquerda, o valor à direita; o resultado vem depois de um traço. */
+function LinhaDoSaldo(props: { nome: string; centavos: number; entrada?: boolean; resultado?: boolean }) {
+  const { nome, centavos, entrada, resultado } = props;
+  return (
+    <div
+      className={`flex items-baseline justify-between gap-3 ${
+        resultado ? "mt-1 border-t border-zinc-200 pt-2 font-semibold dark:border-zinc-800" : ""
+      }`}
+    >
+      <dt className={resultado ? "" : "text-zinc-600 dark:text-zinc-400"}>{nome}</dt>
+      <dd
+        className={`shrink-0 tabular-nums ${resultado ? "" : "font-medium"} ${
+          entrada ? "text-emerald-700 dark:text-emerald-400" : ""
+        }`}
+      >
+        {formatarReais(centavos)}
+      </dd>
+    </div>
   );
 }
 

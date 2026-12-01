@@ -66,7 +66,7 @@ try {
   const claro = await abrir("light");
   await claro.pagina.screenshot({ path: `${PASTA}mes.png` });
   // A edição de um gasto de hoje
-  await claro.pagina.getByRole("region", { name: "Lista de gastos" }).getByRole("button").first().click();
+  await claro.pagina.getByRole("region", { name: "Gastos e receitas do mês" }).getByRole("button").first().click();
   await claro.pagina.getByRole("dialog", { name: "Editar gasto" }).waitFor();
   await claro.pagina.screenshot({ path: `${PASTA}editar.png` });
   await claro.contexto.close();
@@ -74,7 +74,7 @@ try {
   // A lista dia a dia, no tema escuro
   const escuro = await abrir("dark");
   await escuro.pagina
-    .getByRole("region", { name: "Lista de gastos" })
+    .getByRole("region", { name: "Gastos e receitas do mês" })
     .evaluate((lista) => lista.scrollIntoView({ block: "start" }));
   await escuro.pagina.screenshot({ path: `${PASTA}lista-escuro.png` });
   await escuro.contexto.close();

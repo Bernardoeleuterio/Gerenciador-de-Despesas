@@ -3,7 +3,7 @@
 import { useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { mensagemDoErro } from "@/componentes/erros";
 import { botaoDiscreto, botaoPrincipal, campo as estiloCampo } from "@/componentes/estilos";
-import type { Categoria, Conta, Membro, NovoLancamento, Regra } from "@/lib/dados";
+import type { Categoria, Conta, Membro, NovoLancamento, Regra, TipoLancamento } from "@/lib/dados";
 import { formatarReais, nomeDoDia } from "@/lib/formato";
 import { somarDias } from "@/lib/lancamento-rapido/datas";
 import { montarPrevia, termoParaRegra, type Escolhas, type Previa } from "@/lib/lancamento-rapido/previa";
@@ -72,6 +72,16 @@ export function Doca(props: PropsDaDoca) {
     voltarAoCampo();
   }
 
+  // Gasto ⇄ receita: a categoria escolhida era do outro tipo, então sai; a
+  // pergunta de "sempre" também, porque falava dela
+  function trocarTipo() {
+    const tipo: TipoLancamento = previa.tipo === "receita" ? "despesa" : "receita";
+    setEscolhas((atuais) => ({ ...atuais, tipo, categoriaId: undefined }));
+    setPergunta(null);
+    setEditor(null);
+    voltarAoCampo();
+  }
+
   function escolherCategoria(categoriaId: string) {
     escolher({ categoriaId });
     // Trocou o que o app tinha entendido: oferece ensinar
@@ -135,7 +145,7 @@ export function Doca(props: PropsDaDoca) {
           hoje={hoje}
           eu={eu}
           membros={membros}
-          categorias={categorias.filter((c) => c.tipo === "despesa")}
+          categorias={categorias.filter((c) => c.tipo === previa.tipo)}
           contas={contas}
           onEscolher={escolher}
           onEscolherCategoria={escolherCategoria}
@@ -176,6 +186,7 @@ export function Doca(props: PropsDaDoca) {
           categorias={categorias}
           contas={contas}
           onAbrir={alternar}
+          onTrocarTipo={trocarTipo}
         />
       )}
 
@@ -226,16 +237,20 @@ export function Doca(props: PropsDaDoca) {
 
 function Chip(props: {
   rotulo: string;
-  ativo: boolean;
+  /** O painel do chip está aberto. Sem painel (o chip de tipo), fica de fora. */
+  ativo?: boolean;
   atencao?: boolean;
+  receita?: boolean;
   destaque?: boolean;
   onClick: () => void;
   children: ReactNode;
 }) {
-  const { rotulo, ativo, atencao, destaque, onClick, children } = props;
+  const { rotulo, ativo, atencao, receita, destaque, onClick, children } = props;
   const cor = atencao
     ? "border-amber-400 bg-amber-50 text-amber-950 dark:border-amber-600 dark:bg-amber-950/40 dark:text-amber-100"
-    : "border-zinc-300 bg-white text-zinc-800 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100";
+    : receita
+      ? "border-emerald-500 bg-emerald-50 text-emerald-950 dark:border-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-100"
+      : "border-zinc-300 bg-white text-zinc-800 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100";
   return (
     <button
       type="button"
@@ -267,17 +282,19 @@ function Chips(props: {
   categorias: Categoria[];
   contas: Conta[];
   onAbrir: (editor: Editor) => void;
+  onTrocarTipo: () => void;
 }) {
-  const { previa, hoje, editor, membros, categorias, contas, onAbrir } = props;
+  const { previa, hoje, editor, membros, categorias, contas, onAbrir, onTrocarTipo } = props;
   const categoria = categorias.find((c) => c.id === previa.categoriaId);
   const conta = contas.find((c) => c.id === previa.contaId);
   const pagou = membros.find((m) => m.id === previa.pagoPor);
   const valor = previa.valorCentavos === null ? "Valor?" : formatarReais(previa.valorCentavos);
   const categoriaChute = previa.categoriaPor === null;
   const contaEmAberto = previa.contasPossiveis.length > 0;
+  const receita = previa.tipo === "receita";
 
   return (
-    <div className="flex flex-wrap gap-2" aria-label="Prévia do gasto">
+    <div className="flex flex-wrap gap-2" aria-label={receita ? "Prévia da receita" : "Prévia do gasto"}>
       <Chip
         rotulo={`Valor: ${valor}. Trocar`}
         ativo={editor === "valor"}
@@ -287,7 +304,13 @@ function Chips(props: {
       >
         {valor}
       </Chip>
-      {previa.tipo === "receita" && <Selo>Receita</Selo>}
+      <Chip
+        rotulo={receita ? "Tipo: receita. Trocar para gasto" : "Tipo: gasto. Trocar para receita"}
+        receita={receita}
+        onClick={onTrocarTipo}
+      >
+        {receita ? "Receita" : "Gasto"}
+      </Chip>
       {previa.parcelas > 1 && <Selo>{previa.parcelas}x</Selo>}
       <Chip
         rotulo={`Categoria: ${categoria?.nome ?? "nenhuma"}. Trocar`}
@@ -310,11 +333,11 @@ function Chips(props: {
         {conta?.nome ?? (contaEmAberto ? "Qual cartão?" : "Sem conta")}
       </Chip>
       <Chip
-        rotulo={`Quem pagou: ${pagou?.apelido ?? "ninguém em especial"}. Trocar`}
+        rotulo={`${receita ? "Quem recebeu" : "Quem pagou"}: ${pagou?.apelido ?? "ninguém em especial"}. Trocar`}
         ativo={editor === "pagoPor"}
         onClick={() => onAbrir("pagoPor")}
       >
-        {pagou ? `Pagou: ${pagou.apelido}` : "Pagou: ninguém"}
+        {`${receita ? "Recebeu" : "Pagou"}: ${pagou?.apelido ?? "ninguém"}`}
       </Chip>
     </div>
   );
@@ -351,12 +374,12 @@ function Bloqueio(props: {
           ))}
         </div>
       );
-    case "receita":
-      return <p className={classe}>Receitas ainda não entram: por enquanto, só gastos.</p>;
     case "parcelado":
       return (
         <div className="flex flex-wrap items-center gap-2">
-          <p className={classe}>Compra parcelada ainda não entra.</p>
+          <p className={classe}>
+            {previa.tipo === "receita" ? "Receita parcelada ainda não entra." : "Compra parcelada ainda não entra."}
+          </p>
           <button type="button" className={`${botaoDiscreto} border border-zinc-300 dark:border-zinc-700`} onClick={onAVista}>
             Salvar {formatarReais(previa.valorCentavos ?? 0)} à vista
           </button>
@@ -391,13 +414,10 @@ function Opcao(props: { selecionada: boolean; onClick: () => void; children: Rea
   );
 }
 
-const TITULOS: Record<Editor, string> = {
-  valor: "Valor",
-  categoria: "Categoria",
-  data: "Dia",
-  conta: "Conta",
-  pagoPor: "Quem pagou",
-};
+function tituloDoPainel(editor: Editor, tipo: TipoLancamento): string {
+  if (editor === "pagoPor") return tipo === "receita" ? "Quem recebeu" : "Quem pagou";
+  return { valor: "Valor", categoria: "Categoria", data: "Dia", conta: "Conta" }[editor];
+}
 
 function PainelDeEscolha(props: {
   editor: Editor;
@@ -412,17 +432,18 @@ function PainelDeEscolha(props: {
   onFechar: () => void;
 }) {
   const { editor, previa, hoje, membros, categorias, contas, onEscolher, onEscolherCategoria, onFechar } = props;
+  const titulo = tituloDoPainel(editor, previa.tipo);
 
   return (
     <section
-      aria-label={TITULOS[editor]}
+      aria-label={titulo}
       className="max-h-[45vh] overflow-y-auto rounded-2xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-950"
       onKeyDown={(evento) => {
         if (evento.key === "Escape") onFechar();
       }}
     >
       <div className="mb-2 flex items-center justify-between">
-        <h2 className="text-sm font-medium text-zinc-500">{TITULOS[editor]}</h2>
+        <h2 className="text-sm font-medium text-zinc-500">{titulo}</h2>
         <button type="button" className={botaoDiscreto} onClick={onFechar}>
           Fechar
         </button>

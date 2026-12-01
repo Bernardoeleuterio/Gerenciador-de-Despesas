@@ -75,12 +75,7 @@ export function familiaVazia(): EstadoDemo {
     familia: { id: crypto.randomUUID(), nome: "Família Demo" },
     euId: voce.id,
     membros: [voce, ana],
-    categorias: CATEGORIAS_PADRAO.map(({ nome, icone }) => ({
-      id: crypto.randomUUID(),
-      nome,
-      icone,
-      tipo: "despesa",
-    })),
+    categorias: CATEGORIAS_PADRAO.map(({ nome, icone, tipo }) => ({ id: crypto.randomUUID(), nome, icone, tipo })),
     contas: [
       conta("Pix / débito", "conta"),
       conta("Cartão de crédito", "cartao", { donoId: voce.id, diaFechamento: 3, diaVencimento: 10 }),
@@ -230,7 +225,7 @@ export class RepositorioDemo implements Repositorio {
   async alterarLancamento(id: string, mudancas: AlteracaoLancamento): Promise<Lancamento> {
     const dados = validarAlteracaoLancamento(mudancas);
     const lancamento = this.buscar(id);
-    this.conferirReferencias(dados);
+    this.conferirReferencias(dados, lancamento);
 
     for (const [campo, valor] of Object.entries(dados)) {
       if (valor !== undefined) Object.assign(lancamento, { [campo]: valor });
@@ -348,8 +343,12 @@ export class RepositorioDemo implements Repositorio {
     return lancamento;
   }
 
-  /** O papel das FKs compostas do banco: tudo aponta para algo desta família. */
-  private conferirReferencias(dados: AlteracaoLancamento): void {
+  /**
+   * O papel das FKs compostas do banco: tudo aponta para algo desta família, e
+   * a categoria é do tipo do lançamento — o que vale depois da mudança, com o
+   * que não mudou vindo do lançamento `atual`.
+   */
+  private conferirReferencias(dados: AlteracaoLancamento, atual?: Lancamento): void {
     const { categorias, contas, membros } = this.estado;
     if (dados.categoriaId !== undefined && !categorias.some((item) => item.id === dados.categoriaId)) {
       throw new ErroRepositorio("invalido", "A categoria não é desta família.");
@@ -359,6 +358,11 @@ export class RepositorioDemo implements Repositorio {
     }
     if (dados.pagoPor != null && !membros.some((item) => item.id === dados.pagoPor)) {
       throw new ErroRepositorio("invalido", "Quem pagou não é desta família.");
+    }
+    const tipo = dados.tipo ?? atual?.tipo;
+    const categoria = categorias.find((item) => item.id === (dados.categoriaId ?? atual?.categoriaId));
+    if (tipo !== undefined && categoria && categoria.tipo !== tipo) {
+      throw new ErroRepositorio("invalido", "A categoria não é do tipo do lançamento.");
     }
   }
 

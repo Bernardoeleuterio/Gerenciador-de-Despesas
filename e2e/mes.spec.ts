@@ -8,7 +8,7 @@ function campo(page: Page) {
 }
 
 function lista(page: Page) {
-  return page.getByRole("region", { name: "Lista de gastos" });
+  return page.getByRole("region", { name: "Gastos e receitas do mês" });
 }
 
 function linha(page: Page, texto: string) {
