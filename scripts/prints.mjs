@@ -66,11 +66,17 @@ try {
   // O mês em números, com o saldo e as contas a pagar
   const claro = await abrir("light");
   await claro.pagina.screenshot({ path: `${PASTA}mes.png` });
-  // Pagar a conta fixa que vence primeiro
-  await claro.pagina.getByRole("list", { name: "A pagar" }).getByRole("button").first().click();
-  await claro.pagina.getByRole("dialog", { name: "Conta a pagar" }).waitFor();
-  await claro.pagina.screenshot({ path: `${PASTA}pagar.png` });
   await claro.contexto.close();
+
+  // O orçamento: a renda com destino e o começo dos limites das categorias
+  const orcamento = await abrir("light");
+  await orcamento.pagina.getByRole("link", { name: "Orçamento", exact: true }).click();
+  const titulo = orcamento.pagina.getByRole("heading", { level: 2, name: "Dezembro de 2026" });
+  await titulo.waitFor();
+  // O título do mês logo abaixo da faixa da demo (o scroll-padding da página desconta a faixa)
+  await titulo.evaluate((elemento) => elemento.scrollIntoView({ block: "start" }));
+  await orcamento.pagina.screenshot({ path: `${PASTA}orcamento.png` });
+  await orcamento.contexto.close();
 
   // A lista dia a dia, no tema escuro
   const escuro = await abrir("dark");

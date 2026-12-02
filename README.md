@@ -6,14 +6,14 @@ App para a família lançar gastos em segundos — digitando `50 ifood` — e ve
 
 <p align="center">
   <img src="docs/prints/mes.png" width="200" alt="O mês na demo: gasto total, saldo com o previsto e as contas a pagar">
+  <img src="docs/prints/orcamento.png" width="200" alt="O orçamento do mês: a renda com destino e o limite de cada categoria, com a barra e o ritmo">
   <img src="docs/prints/lista-escuro.png" width="200" alt="A lista do mês dia a dia, no tema escuro, com as parcelas marcadas como 3/10">
   <img src="docs/prints/cartoes.png" width="200" alt="A fatura do cartão no mês, com o total, o vencimento e as compras do período">
-  <img src="docs/prints/pagar.png" width="200" alt="Uma conta fixa a pagar, numa folha que sobe de baixo, com o valor para conferir">
 </p>
 
 <p align="center"><sub>Prints da demo, com dados fictícios.</sub></p>
 
-> 🚧 **Em desenvolvimento.** O MVP está pronto e no ar nas duas versões: o lançamento rápido, o mês na tela em tempo real, o login por convite, a demo pública com uma família de exemplo e o app instalável no celular. Agora vem o controle do mês: já existem as receitas, o saldo, as contas fixas, o cartão de crédito e as parcelas; a seguir, o orçamento por categoria.
+> 🚧 **Em desenvolvimento.** O MVP está pronto e no ar nas duas versões: o lançamento rápido, o mês na tela em tempo real, o login por convite, a demo pública com uma família de exemplo e o app instalável no celular. O controle do mês também: as receitas e o saldo, as contas fixas, o cartão de crédito com as parcelas e o orçamento por categoria, com as metas de economia. A seguir, a análise: gráficos, resumo do mês e busca.
 
 ## Duas versões do mesmo código
 
@@ -45,7 +45,7 @@ Quem abre a demo encontra a Família Demo com seis meses que parecem de verdade:
 - **"Restaurar dados de exemplo"** volta tudo ao começo, com "Desfazer" no aviso.
 - **Os prints deste README saem da demo,** com o relógio parado em 11/12/2026: `npm run prints` refaz os prints sempre com os mesmos dados.
 
-As contas que se repetem são contas fixas: no mês de hoje, as que ainda não venceram aparecem a pagar. No cartão entram compras parceladas — uma roupa em 3x, as passagens da viagem em 10x, uma geladeira em 12x —, com as parcelas seguindo pelos meses. O gerador cresce junto com o app: os orçamentos entram na etapa deles.
+As contas que se repetem são contas fixas: no mês de hoje, as que ainda não venceram aparecem a pagar. No cartão entram compras parceladas — uma roupa em 3x, as passagens da viagem em 10x, uma geladeira em 12x —, com as parcelas seguindo pelos meses. As categorias principais têm limite (o do mercado subiu no meio do caminho), e duas metas — a viagem de férias e a reserva de emergência — recebem todo dia 6 o que cabe nelas.
 
 ### A demo pública
 
@@ -101,6 +101,16 @@ O que se repete todo mês — aluguel, luz, internet, uma assinatura, o salário
 - **Editar a parcela ou a compra.** Tocar numa parcela abre a folha dela, com "Mudar também nas outras 9 parcelas" já marcado: a descrição, a categoria, a conta e quem pagou mudam em todas; o valor e o dia, só nesta. Dá para excluir só a parcela ou a compra inteira, e nos dois casos o aviso tem "Desfazer".
 - **A fatura é uma visão à parte.** Na tela *Cartões*, cada cartão tem o dia em que a fatura fecha e o dia em que vence, e a fatura de dezembro é a que vence em dezembro: a soma das compras do período dela, menos os estornos (`faturaDoMes()`, em `src/lib/cartao.ts`). A compra feita no dia do fechamento já entra na fatura seguinte, como nos bancos. O gasto do mês não muda por causa disso: lá, a compra conta no dia em que foi feita.
 - **No banco,** as parcelas entram num `insert` só — ou todas, ou nenhuma —, e um índice único em `(parcelamento_id, parcela_num)` impede a mesma parcela duas vezes.
+
+## Orçamento e metas
+
+Na tela *Orçamento*, cada categoria de gasto pode ter um limite por mês. O limite definido num mês vale dele em diante, até alguém mudar — os meses que passaram ficam com o limite que tinham. Para ajudar a escolher, a folha mostra a média dos três meses anteriores, com um "Usar".
+
+- **Aviso em 80% e em 100%, na hora.** Salvar um gasto que leva a categoria a 80% do limite (ou além dele) mostra o aviso junto com o "Gasto salvo.": *Mercado chegou a 84% do limite.* A tela do mês mostra o total do orçamento e as categorias que pedem atenção. Verde, âmbar e vermelho vêm sempre com ícone e texto, nunca só a cor.
+- **O ritmo do mês:** quanto já foi gasto contra quanto era esperado até hoje — *O gasto está R$ 600,00 abaixo do ritmo: até o dia 16 de 31, o esperado era R$ 1.600,00.* Dividir o limite igual pelos dias erraria feio na categoria do aluguel, então cada conta fixa conta inteira a partir do vencimento, e só o resto do limite se espalha pelo mês. Na barra, uma marca fina mostra onde o gasto estaria hoje.
+- **Renda com destino,** o jeito "envelope": da renda do mês (a que entrou e a que ainda vai entrar), quanto já tem destino — os limites e o que vai para as metas — e quanto ainda não tem. É uma conta de recibo, como o saldo.
+- **Metas de economia:** quanto juntar, quanto guardar por mês e, a cada "Guardar" ou "Tirar", quanto já foi e quanto falta — e em que mês chega lá, no ritmo de agora. A meta que chega lá sai do plano no mês seguinte. O dinheiro continua onde a família guarda: o app só faz a conta.
+- **Nada de total guardado:** o gasto de cada categoria e o guardado em cada meta saem, na hora, dos lançamentos e dos movimentos (`src/lib/orcamento.ts`, uma função pura com teste). No banco, as três tabelas novas seguem as regras de sempre — e a FK do limite leva o tipo da categoria junto: orçamento é só de gasto.
 
 ## No celular, como app
 
@@ -199,11 +209,11 @@ Os testes em `tests/banco/` sobem um Postgres em memória ([PGlite](https://pgli
 ## Estrutura
 
 ```text
-src/app/          telas (App Router): início, entrar, membros, contas fixas e cartões; o manifest e os ícones
+src/app/          telas (App Router): início, entrar, membros, contas fixas, cartões e orçamento; o manifest e os ícones
 src/app/_inicio/  a tela do dia a dia: o mês em números, a lista dia a dia, a edição e o campo de lançamento
 src/componentes/  pedaços de tela usados em mais de um lugar
 src/proxy.ts      renova a sessão e manda para o login (modo família)
-src/lib/          regras e configuração, sem tela (modo.ts, resumo.ts, cartao.ts, seguranca.ts)
+src/lib/          regras e configuração, sem tela (modo.ts, resumo.ts, cartao.ts, orcamento.ts, seguranca.ts)
 src/lib/dados/    a interface Repositorio, as duas implementações e a família de exemplo da demo
 src/lib/lancamento-rapido/  o parser do campo de lançamento ("50 ifood")
 src/lib/supabase/ os clientes do Supabase: navegador (cookies) e servidor
