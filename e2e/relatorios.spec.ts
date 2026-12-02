@@ -133,18 +133,22 @@ test.describe("na família vazia", () => {
     page,
   }) => {
     // R$ 300 em 3x desde 20 de novembro: R$ 100 em novembro, dezembro (dia 20, depois de hoje) e janeiro
-    await lancar(page, "300 geladeira 20/11 3x", "30 padaria");
+    await lancar(page, "300 geladeira 20/11 3x", "15 farmácia 5/11", "30 padaria");
     await abrirRelatorios(page);
     const gasto = page.getByRole("region", { name: "Gasto em dezembro" });
     await expect(gasto).toContainText("R$ 130,00");
-    // Até o dia 16 de novembro, nada: a parcela de novembro é do dia 20
-    await expect(gasto).toContainText("Até hoje, R$ 30,00 a mais que até o dia 16 de novembro.");
+    // Até o dia 16 de novembro, só a farmácia: a parcela de novembro é do dia 20
+    await expect(gasto).toContainText("Até hoje, R$ 15,00 a mais que até o dia 16 de novembro (+100%).");
     await expect(gasto).toContainText(
       "R$ 100,00 disso tem data depois de hoje, como parcelas. Nas barras, é a parte listrada.",
     );
-    await expect(itemDa(page.getByRole("list", { name: "Por categoria" }), "Moradia")).toContainText(
-      "Nada até hoje, nem até o dia 16 de novembro.",
-    );
+    const categorias = page.getByRole("list", { name: "Por categoria" });
+    await expect(itemDa(categorias, "Moradia")).toContainText("Nada até hoje, nem até o dia 16 de novembro.");
+    // A categoria que só teve gasto em novembro aparece zerada, com a diferença
+    const saude = itemDa(categorias, "Saúde");
+    await expect(saude).toContainText("R$ 0,00");
+    await expect(saude).toContainText("R$ 15,00 a menos que até o dia 16 de novembro.");
+    await expect(saude).not.toContainText("do gasto do mês");
     await expect(page.getByRole("region", { name: "Por semana" }).getByRole("button", { name: /^14 a 20 de dezembro/ })).toContainText(
       "R$ 130,00",
     );

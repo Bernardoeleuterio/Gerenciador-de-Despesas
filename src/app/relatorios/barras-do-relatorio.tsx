@@ -123,7 +123,8 @@ export function BarrasDoRelatorio(props: {
               </span>
               <span className="shrink-0 font-medium tabular-nums">
                 {formatarReais(linha.centavos)}
-                {total > 0 && <span className="sr-only">, {parteDoMes(linha.centavos, total)}</span>}
+                {/* A linha zerada (só teve gasto no mês anterior) não é "menos de 1%" do mês */}
+                {total > 0 && linha.centavos > 0 && <span className="sr-only">, {parteDoMes(linha.centavos, total)}</span>}
               </span>
             </div>
             <Barra
