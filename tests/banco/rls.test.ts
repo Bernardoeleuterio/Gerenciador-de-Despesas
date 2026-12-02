@@ -222,6 +222,24 @@ describe("schema", () => {
     await db.query("delete from lancamentos where id = $1", [semTag.rows[0].id]);
   });
 
+  it("a chave secreta (service_role) também grava lançamento — e o check das tags vale para ela", async () => {
+    const mercado = await categoria(FAMILIA_A, "Mercado");
+    const comTags = (tags: string[]) =>
+      db.query(
+        `insert into lancamentos (familia_id, tipo, valor_centavos, data, descricao, categoria_id, tags)
+         values ($1, 'despesa', 5000, current_date, 'pela chave secreta', $2, $3)`,
+        [FAMILIA_A, mercado, tags],
+      );
+    await db.exec("set role service_role");
+    try {
+      await comTags(["viagem-praia"]);
+      await expect(comTags(["Viagem"])).rejects.toThrow(/check constraint/);
+    } finally {
+      await db.exec("reset role");
+    }
+    await db.query("delete from lancamentos where descricao = 'pela chave secreta'");
+  });
+
   it("cartão exige fechamento e vencimento; conta comum não aceita esses dias", async () => {
     await expect(
       db.query("insert into contas (familia_id, nome, tipo) values ($1, 'Cartão', 'cartao')", [FAMILIA_A]),

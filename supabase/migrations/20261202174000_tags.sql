@@ -30,8 +30,11 @@ as $$
     );
 $$;
 
+-- Quem grava lançamento precisa poder executá-la, porque o `check` roda com
+-- os privilégios de quem grava: o app (authenticated) e a chave secreta
+-- (service_role), que só o seed e os testes do CI usam
 revoke all on function privado.tags_validas(text[]) from public;
-grant execute on function privado.tags_validas(text[]) to authenticated;
+grant execute on function privado.tags_validas(text[]) to authenticated, service_role;
 
 alter table public.lancamentos
   add column tags text[] not null default '{}'
