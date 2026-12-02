@@ -158,7 +158,7 @@ Na versão da família, dá para lançar sem abrir o app: `50 ifood` para o bot 
 - **Um webhook na própria app,** sem servidor a mais: o Telegram chama `/api/telegram` com um segredo no header `X-Telegram-Bot-Api-Secret-Token`, e sem ele nada é lido (a comparação é em tempo constante). Na demo, a rota nem existe; o bot simulado dela é a próxima etapa.
 - **No banco:** o webhook não tem a sessão de ninguém, então fala com o banco pela chave secreta — só no servidor — e só chama as funções `bot_*`, que só ela executa. Cada uma parte do usuário do Telegram e chega na família pelo vínculo; o ✅ grava como qualquer lançamento, com as FKs compostas e os `check` valendo. A prévia guarda os lançamentos prontos e vence em um dia; desligar o Telegram leva as que esperavam.
 
-**O aceite:** `50 ifood` mandado no Telegram aparece no app em menos de 5 segundos. No CI, contra o Supabase local, um teste gera o código no app, liga um Telegram de mentira pelo `/vincular`, manda `50 ifood`, aperta ✅ e cronometra até o lançamento chegar ao app aberto, pelo tempo real — só o Telegram é simulado; o banco, as funções do bot e o Realtime são os de verdade.
+**O aceite:** `50 ifood` mandado no Telegram aparece no app em menos de 5 segundos. No CI, contra o Supabase local, um teste gera o código no app, liga um Telegram de mentira pelo `/vincular`, manda `50 ifood`, aperta ✅ e cronometra até o lançamento aparecer no mês, buscado pelo app com o login da pessoa — só o Telegram é simulado; o banco e as funções do bot são os de verdade. Para quem está com o app aberto, ele chega pelo tempo real, como qualquer lançamento.
 
 ## No celular, como app
 
@@ -269,7 +269,7 @@ O schema vive em `supabase/migrations/` e só muda por migração. Tudo pertence
 - **O bot do Telegram só alcança o banco pelas funções `bot_*`,** que só a chave secreta executa e que chegam na família pelo vínculo do Telegram. O código de ligar o Telegram, cada um só vê o seu, e quem escolhe o código e a validade é o banco; o app não alcança as prévias nem o rate limit.
 - **Sem login, nada:** o papel `anon` não tem nem permissão de tabela.
 
-Os testes em `tests/banco/` sobem um Postgres em memória ([PGlite](https://pglite.dev)), aplicam as migrações e provam o isolamento com duas famílias e as regras dos convites. Rodam no `npm test`, sem Docker. No CI, as mesmas migrações também sobem num Supabase local (banco, Auth, API e Realtime), seguidas do advisor de segurança, dos testes de contrato do `RepositorioSupabase`, do login por convite de ponta a ponta, do tempo real entre duas pessoas de famílias diferentes, do aceite do total do mês, das contas fixas geradas por duas pessoas ao mesmo tempo e do bot do Telegram, do código gerado no app ao lançamento chegando pelo tempo real (`tests/supabase/`).
+Os testes em `tests/banco/` sobem um Postgres em memória ([PGlite](https://pglite.dev)), aplicam as migrações e provam o isolamento com duas famílias e as regras dos convites. Rodam no `npm test`, sem Docker. No CI, as mesmas migrações também sobem num Supabase local (banco, Auth, API e Realtime), seguidas do advisor de segurança, dos testes de contrato do `RepositorioSupabase`, do login por convite de ponta a ponta, do tempo real entre duas pessoas de famílias diferentes, do aceite do total do mês, das contas fixas geradas por duas pessoas ao mesmo tempo e do bot do Telegram, do código gerado no app ao lançamento aparecendo no mês (`tests/supabase/`).
 
 ## Estrutura
 
