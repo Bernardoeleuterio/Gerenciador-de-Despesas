@@ -12,7 +12,7 @@ import { resumir } from "../src/lib/resumo";
 
 /** Como a tela escreve: sem o espaço que não quebra do R$, para comparar com o texto. */
 function texto(frase: string): string {
-  return frase.replace(/ /g, " ");
+  return frase.replace(/\u00a0/g, " ");
 }
 
 function reais(centavos: number): string {

@@ -14,7 +14,7 @@ import {
 import { resumir } from "@/lib/resumo";
 import { RepositorioDemo, type Armazenamento } from "./demo";
 import type { EstadoDemo } from "./estado-demo";
-import { familiaDeExemplo, MESES_DO_EXEMPLO } from "./exemplo";
+import { familiaDeExemplo, MESES_DO_EXEMPLO, TAG_DA_VIAGEM } from "./exemplo";
 import { validarNovoLancamento } from "./validacao";
 
 const HOJE = "2026-11-28"; // sábado
@@ -134,6 +134,16 @@ describe("família de exemplo: parece de verdade", () => {
     const total = resumir(doMes(exemplo, mes)).despesasCentavos;
     expect(reais(total)).toBeGreaterThan(4_500);
     expect(reais(total)).toBeLessThan(9_000);
+  });
+
+  it("em julho, um fim de semana na praia: gastos de categorias diferentes, todos com a tag da viagem", () => {
+    const daViagem = exemplo.lancamentos.filter((l) => l.tags.length > 0);
+    expect(daViagem.length).toBe(7);
+    expect(daViagem.every((l) => l.tags.length === 1 && l.tags[0] === TAG_DA_VIAGEM)).toBe(true);
+    // Julho de 2026: o segundo fim de semana vai da sexta, 10, ao domingo, 12
+    expect(new Set(daViagem.map((l) => l.data))).toEqual(new Set(["2026-07-10", "2026-07-11", "2026-07-12"]));
+    expect(new Set(daViagem.map((l) => categoria.get(l.categoriaId))).size).toBeGreaterThanOrEqual(4);
+    expect(daViagem.every((l) => l.tipo === "despesa" && l.status === "pago")).toBe(true);
   });
 
   it("delivery é coisa de fim de semana (sexta a domingo)", () => {

@@ -351,6 +351,15 @@ function Chips(props: {
       >
         {`${receita ? "Recebeu" : "Pagou"}: ${pagou?.apelido ?? "ninguém"}`}
       </Chip>
+      {/* A tag não se troca no chip: ela é o que está escrito, com o "#" */}
+      {previa.tags.map((tag) => (
+        <span
+          key={tag}
+          className="inline-flex items-center rounded-full border border-dashed border-zinc-400 px-3 py-1.5 text-sm whitespace-nowrap text-zinc-700 dark:border-zinc-600 dark:text-zinc-300"
+        >
+          <span className="sr-only">Tag: </span>#{tag}
+        </span>
+      ))}
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import { MAXIMO_DE_PARCELAS } from "@/lib/cartao";
 import type { Categoria, Conta, TipoLancamento } from "@/lib/dados/repositorio";
+import { MAXIMO_DE_TAGS, tagDoTexto } from "@/lib/tags";
 import { ultimaData, ultimoDiaDaSemana, ultimoDiaDoMes, somarDias } from "./datas";
 import { PALAVRAS_CHAVE } from "./palavras-chave";
 import { casaPalavra, normalizar, pedaco, quebrar, type Pedaco } from "./texto";
@@ -43,6 +44,8 @@ export interface Interpretacao {
   contasPossiveis: string[];
   /** 1 = à vista. */
   parcelas: number;
+  /** As tags do texto ("#viagem-praia"), normalizadas e sem o "#", na ordem em que aparecem. */
+  tags: string[];
 }
 
 /**
@@ -63,6 +66,8 @@ export function interpretar(
 ): Interpretacao {
   const pedacos = quebrar(texto);
   const usados = new Set<number>();
+  // As tags saem primeiro: "#natal-2026" não é valor, e "#mercado-livre" não decide a categoria
+  const tags = lerTags(pedacos, usados);
 
   // O "+" sai do texto mesmo quando o chip diz outra coisa: não é valor nem descrição
   const sinal = lerSinal(pedacos, usados);
@@ -113,7 +118,24 @@ export function interpretar(
     contaId: conta.id,
     contasPossiveis: conta.possiveis,
     parcelas,
+    tags,
   };
+}
+
+// ----------------------------------------------------------------------------
+// Tags: "#viagem-praia"
+// ----------------------------------------------------------------------------
+
+/** As palavras que começam com "#" viram tags (até dez); um "#" sozinho só sai do texto. */
+function lerTags(pedacos: Pedaco[], usados: Set<number>): string[] {
+  const tags: string[] = [];
+  pedacos.forEach((pedaco, indice) => {
+    if (!pedaco.original.startsWith("#")) return;
+    usados.add(indice);
+    const tag = tagDoTexto(pedaco.original);
+    if (tag && !tags.includes(tag) && tags.length < MAXIMO_DE_TAGS) tags.push(tag);
+  });
+  return tags;
 }
 
 // ----------------------------------------------------------------------------

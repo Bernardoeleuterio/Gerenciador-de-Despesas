@@ -2,6 +2,7 @@ import type { Categoria, Lancamento, Membro } from "@/lib/dados";
 import { formatarReais, nomeDoMes, tituloDoDia } from "@/lib/formato";
 import { mesDe } from "@/lib/meses";
 import { agruparPorDia } from "@/lib/resumo";
+import { escreverTags } from "@/lib/tags";
 
 /**
  * Os gastos e as receitas do mês, dia a dia, do mais recente para o mais
@@ -100,6 +101,7 @@ export function ListaDoMes(props: {
                       </span>
                       <span className="block truncate text-sm text-zinc-500">
                         {daCategoria?.nome ?? "Sem categoria"}
+                        {lancamento.tags.length > 0 && <span>{` · ${escreverTags(lancamento.tags)}`}</span>}
                       </span>
                     </span>
                     <span className="shrink-0 text-right">

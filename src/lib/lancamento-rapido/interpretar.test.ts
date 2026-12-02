@@ -141,3 +141,38 @@ describe("interpretar", () => {
     });
   });
 });
+
+describe("tags", () => {
+  it("#viagem-praia vira tag e sai da descrição; a categoria continua vindo das palavras", () => {
+    expect(interpretar("120 restaurante #viagem-praia", HOJE, CATALOGO)).toMatchObject({
+      valorCentavos: 12_000,
+      descricao: "restaurante",
+      categoriaId: "delivery",
+      tags: ["viagem-praia"],
+    });
+  });
+
+  it("em qualquer lugar do texto, normalizadas e sem repetir", () => {
+    expect(interpretar("#Viagem_Praia 32,90 farmácia #ferias ontem #viagem-praia", HOJE, CATALOGO)).toMatchObject({
+      valorCentavos: 3_290,
+      descricao: "farmácia",
+      data: "2026-11-24",
+      categoriaId: "saude",
+      tags: ["viagem-praia", "ferias"],
+    });
+  });
+
+  it("número na tag não é valor, e palavra na tag não decide a categoria", () => {
+    expect(interpretar("50 presente #natal-2026", HOJE, CATALOGO)).toMatchObject({ valorCentavos: 5_000, tags: ["natal-2026"] });
+    expect(interpretar("80 #mercado-livre", HOJE, CATALOGO)).toMatchObject({
+      valorCentavos: 8_000,
+      categoriaId: null,
+      tags: ["mercado-livre"],
+    });
+  });
+
+  it("um # sozinho só sai do texto; sem #, nenhuma tag", () => {
+    expect(interpretar("50 ifood #", HOJE, CATALOGO)).toMatchObject({ descricao: "ifood", tags: [] });
+    expect(interpretar("50 ifood", HOJE, CATALOGO).tags).toEqual([]);
+  });
+});

@@ -124,6 +124,7 @@ function comoNovo(lancamento: Lancamento): NovoLancamento {
     contaId: lancamento.contaId,
     pagoPor: lancamento.pagoPor,
     status: lancamento.status,
+    tags: lancamento.tags,
   };
 }
 
@@ -135,7 +136,7 @@ function colocarVariasNaLista(lista: readonly Lancamento[], novos: Lancamento[],
 /** O que muda junto na compra inteira, de volta ao que a parcela era (o "desfazer"). */
 function comoEraACompra(original: Lancamento, mudancas: AlteracaoDasParcelas): AlteracaoDasParcelas {
   const antes: AlteracaoDasParcelas = {};
-  for (const campo of ["descricao", "categoriaId", "contaId", "pagoPor"] as const) {
+  for (const campo of ["descricao", "categoriaId", "contaId", "pagoPor", "tags"] as const) {
     if (mudancas[campo] !== undefined) Object.assign(antes, { [campo]: original[campo] });
   }
   return antes;
@@ -732,6 +733,9 @@ export function TelaInicial() {
         </div>
         {/* Numa linha só dela: cabe no celular estreito e ainda tem lugar para as telas que vêm */}
         <nav className="-mx-3 flex flex-wrap items-center gap-1" aria-label="Menu">
+          <Link href="/busca" className={botaoDiscreto}>
+            Busca
+          </Link>
           <Link href="/relatorios" className={botaoDiscreto}>
             Relatórios
           </Link>

@@ -15,6 +15,8 @@ import type { Categoria, Conta, Convite, Membro, Meta, MovimentoDaMeta, Orcament
  * parcelada no cartão, com as parcelas que ainda vêm nos meses seguintes.
  * Ela tem limites para as categorias principais (o do mercado subiu no meio
  * do caminho) e duas metas, com o que guarda todo dia 6, depois do salário.
+ * Em janeiro e julho, um fim de semana na praia, com os gastos marcados com
+ * #viagem-praia.
  *
  * Tudo sai de uma semente: a mesma semente e o mesmo "hoje" dão exatamente os
  * mesmos dados (é o que deixa os prints do README reproduzíveis). Cada mês
@@ -43,6 +45,8 @@ interface Gasto {
   hora: number;
   /** Veio de uma conta fixa: a posição dela em CONTAS_FIXAS. */
   fixa?: number;
+  /** As tags, sem o "#": os gastos da viagem levam a dela. */
+  tags?: string[];
 }
 
 interface ContaFixa {
@@ -143,6 +147,37 @@ function comprasDoMes(mes: string, semente: number): CompraParcelada[] {
     compras.push({ descricao: sorteio.um(["geladeira", "fogão", "sofá", "colchão"]), categoria: "Moradia", centavos: preco(sorteio, 1_400, 3_200), parcelas: sorteio.um([10, MAIS_PARCELAS]), data: dia(), quem: "voce" });
   }
   return compras;
+}
+
+/** A tag da viagem de férias da família de exemplo: é ela que a busca junta. */
+export const TAG_DA_VIAGEM = "viagem-praia";
+
+/**
+ * A viagem de férias: um fim de semana na praia, todo janeiro e todo julho (o
+ * segundo, de sexta a domingo) — numa janela de seis meses sempre cabe uma.
+ * Gastos de categorias diferentes (estrada, pousada, passeio, restaurante,
+ * farmácia), todos com a mesma tag. Uma semente à parte: o resto do mês sai
+ * igual ao de antes da viagem.
+ */
+function viagemDoMes(mes: string, semente: number): Map<string, Gasto[]> {
+  const porDia = new Map<string, Gasto[]>();
+  if (!["01", "07"].includes(mes.slice(5))) return porDia;
+  const sorteio = sorteador(sementeDe(`${semente}:${mes}:viagem`));
+  const data = (dia: number) => `${mes}-${String(dia).padStart(2, "0")}`;
+  let sexta = 1;
+  while (diaDaSemana(data(sexta)) !== 5) sexta++;
+  sexta += 7;
+  const lancar = (dia: number, gasto: Omit<Gasto, "tags">) => {
+    porDia.set(data(dia), [...(porDia.get(data(dia)) ?? []), { ...gasto, tags: [TAG_DA_VIAGEM] }]);
+  };
+  lancar(sexta, { descricao: "pedágio", categoria: "Transporte", centavos: valor(sorteio, 12, 24), forma: "cartao", quem: "voce", hora: 8 });
+  lancar(sexta, { descricao: "pousada", categoria: "Lazer", centavos: preco(sorteio, 380, 560), forma: "cartao", quem: "voce", hora: 15 });
+  lancar(sexta + 1, { descricao: "passeio de barco", categoria: "Lazer", centavos: preco(sorteio, 60, 100), forma: "pix", quem: "ana", hora: 10 });
+  lancar(sexta + 1, { descricao: "restaurante", categoria: "Delivery e restaurantes", centavos: preco(sorteio, 80, 140), forma: "cartao", quem: "ana", hora: 20 });
+  lancar(sexta + 2, { descricao: "farmácia", categoria: "Saúde", centavos: valor(sorteio, 22, 48), forma: "pix", quem: "voce", hora: 9 });
+  lancar(sexta + 2, { descricao: "almoço", categoria: "Delivery e restaurantes", centavos: preco(sorteio, 40, 80), forma: "cartao", quem: "voce", hora: 13 });
+  lancar(sexta + 2, { descricao: "pedágio", categoria: "Transporte", centavos: valor(sorteio, 12, 24), forma: "cartao", quem: "voce", hora: 17 });
+  return porDia;
 }
 
 /** Os gastos de um mês inteiro, por dia. Depende só da semente e do mês. */
@@ -354,6 +389,7 @@ export function familiaDeExemplo(hoje: string, semente: number = SEMENTE_DO_EXEM
         pagoPor: pessoa[compra.quem],
         status: "pago",
         parcela: { parcelamentoId, numero: parcela.numero, total: compra.parcelas },
+        tags: [],
         sequencia: sequencia++,
         recorrenciaId: null,
       });
@@ -365,6 +401,7 @@ export function familiaDeExemplo(hoje: string, semente: number = SEMENTE_DO_EXEM
 
   for (const mes of meses) {
     const porDia = gastosDoMes(mes, semente);
+    for (const [data, daViagem] of viagemDoMes(mes, semente)) porDia.set(data, [...(porDia.get(data) ?? []), ...daViagem]);
     const ids = sorteador(sementeDe(`${semente}:${mes}:ids`));
     const diasDoMes = new Set([...porDia.keys(), ...[...compraNoDia.keys()].filter((dia) => mesDe(dia) === mes)]);
     for (const data of [...diasDoMes].sort()) {
@@ -386,6 +423,7 @@ export function familiaDeExemplo(hoje: string, semente: number = SEMENTE_DO_EXEM
           pagoPor: pessoa[gasto.quem],
           status: previsto ? "previsto" : "pago",
           parcela: null,
+          tags: gasto.tags ?? [],
           sequencia: sequencia++,
           recorrenciaId: recorrencia?.id ?? null,
         });

@@ -16,6 +16,7 @@ function lancamento(mudancas: Partial<Lancamento> = {}): Lancamento {
     pagoPor: "ana",
     status: "pago",
     parcela: null,
+    tags: [],
     ...mudancas,
   };
 }
@@ -71,6 +72,7 @@ describe("edição", () => {
     contaId: original.contaId,
     pagoPor: original.pagoPor,
     status: original.status,
+    tags: original.tags,
   };
 
   it("vai para o banco só o que mudou", () => {
@@ -103,6 +105,15 @@ describe("edição", () => {
       pagoPor: null,
       status: "previsto",
     });
+  });
+
+  it("as tags mudam como uma lista: a mesma lista não muda nada; desfazer volta a de antes", () => {
+    const comTags = { ...original, tags: ["viagem-praia"] };
+    expect(oQueMudou(comTags, { ...igual, tags: ["viagem-praia"] })).toEqual({});
+    const mudancas = oQueMudou(comTags, { ...igual, tags: ["viagem-praia", "ferias"] });
+    expect(mudancas).toEqual({ tags: ["viagem-praia", "ferias"] });
+    expect(comoEra(comTags, mudancas)).toEqual({ tags: ["viagem-praia"] });
+    expect(oQueMudou(comTags, { ...igual, tags: [] })).toEqual({ tags: [] });
   });
 
   it("virar receita leva a categoria junto; desfazer volta as duas", () => {

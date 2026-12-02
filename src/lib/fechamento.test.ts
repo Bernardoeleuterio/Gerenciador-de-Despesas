@@ -19,6 +19,7 @@ function lancamento(dados: Partial<Lancamento>): Lancamento {
     pagoPor: null,
     status: "pago",
     parcela: null,
+    tags: [],
     ...dados,
   };
 }

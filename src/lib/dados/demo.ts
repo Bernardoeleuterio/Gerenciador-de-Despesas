@@ -163,6 +163,7 @@ function semSequencia(guardado: LancamentoGuardado): Lancamento {
     pagoPor: guardado.pagoPor,
     status: guardado.status,
     parcela: guardado.parcela ? { ...guardado.parcela } : null,
+    tags: [...guardado.tags],
   };
 }
 
@@ -519,6 +520,7 @@ export class RepositorioDemo implements Repositorio {
         pagoPor: recorrencia.pagoPor,
         status: "previsto",
         parcela: null,
+        tags: [],
         sequencia: this.estado.proximaSequencia++,
         recorrenciaId: recorrencia.id,
       });
@@ -683,6 +685,7 @@ export class RepositorioDemo implements Repositorio {
       pagoPor: dados.pagoPor === undefined ? this.estado.euId : dados.pagoPor,
       status: dados.status ?? "pago",
       parcela,
+      tags: dados.tags ?? [],
       sequencia: this.estado.proximaSequencia++,
     };
     this.estado.lancamentos.push(lancamento);

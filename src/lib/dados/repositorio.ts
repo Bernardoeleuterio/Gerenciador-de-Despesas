@@ -77,6 +77,8 @@ export interface Lancamento {
   status: StatusLancamento;
   /** Numa compra parcelada, qual parcela é esta; no resto, nulo. */
   parcela: Parcela | null;
+  /** As tags, sem o "#": "viagem-praia". Juntam lançamentos de categorias diferentes. */
+  tags: string[];
 }
 
 export interface NovoLancamento {
@@ -90,12 +92,14 @@ export interface NovoLancamento {
   pagoPor?: string | null;
   /** Sem `status`, o lançamento já nasce pago. */
   status?: StatusLancamento;
+  /** Sem `tags`, nenhuma. O repositório guarda normalizadas ("#Viagem Praia" → "viagem-praia") e sem repetir. */
+  tags?: string[];
 }
 
 export type AlteracaoLancamento = Partial<NovoLancamento>;
 
 /** O que muda junto em todas as parcelas de uma compra. O valor e o dia são de cada parcela. */
-export type AlteracaoDasParcelas = Pick<AlteracaoLancamento, "descricao" | "categoriaId" | "contaId" | "pagoPor">;
+export type AlteracaoDasParcelas = Pick<AlteracaoLancamento, "descricao" | "categoriaId" | "contaId" | "pagoPor" | "tags">;
 
 /**
  * Uma conta fixa: o que se repete todo mês (aluguel, luz, uma assinatura, o

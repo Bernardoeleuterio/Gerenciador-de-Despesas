@@ -28,6 +28,7 @@ function lancamento(dados: Partial<Lancamento>): Lancamento {
     pagoPor: null,
     status: "pago",
     parcela: null,
+    tags: [],
     ...dados,
   };
 }
@@ -41,8 +42,8 @@ describe("lancamentosEmCsv", () => {
   it("começa com o BOM e o cabeçalho, separa por ponto e vírgula e termina as linhas com CRLF", () => {
     const csv = lancamentosEmCsv([], catalogo);
     expect(csv.charCodeAt(0)).toBe(0xfeff);
-    expect(csv).toBe(`﻿${COLUNAS_DO_CSV.join(";")}\r\n`);
-    expect(COLUNAS_DO_CSV.join(";")).toBe("Data;Tipo;Situação;Descrição;Categoria;Valor;Conta;Quem pagou;Parcela");
+    expect(csv).toBe(`\uFEFF${COLUNAS_DO_CSV.join(";")}\r\n`);
+    expect(COLUNAS_DO_CSV.join(";")).toBe("Data;Tipo;Situação;Descrição;Categoria;Valor;Conta;Quem pagou;Parcela;Tags");
   });
 
   it("uma linha por lançamento, com os nomes no lugar dos ids e o valor com vírgula", () => {
@@ -51,15 +52,15 @@ describe("lancamentosEmCsv", () => {
         lancamento({ data: "2026-11-05", tipo: "receita", categoriaId: "salario", valorCentavos: 420000, pagoPor: "ana", descricao: "salário" }),
         lancamento({ data: "2026-11-10", valorCentavos: 123456, contaId: "cartao", descricao: "mercado do mês" }),
         lancamento({ data: "2026-11-20", valorCentavos: 5, status: "previsto", descricao: "luz" }),
-        lancamento({ data: "2026-11-21", valorCentavos: 6000, parcela: { parcelamentoId: "p", numero: 3, total: 10 }, descricao: "geladeira" }),
+        lancamento({ data: "2026-11-21", valorCentavos: 6000, parcela: { parcelamentoId: "p", numero: 3, total: 10 }, descricao: "geladeira", tags: ["casa-nova", "cozinha"] }),
       ],
       catalogo,
     );
     expect(linhas(csv).slice(1)).toEqual([
-      "2026-11-05;Receita;Recebida;salário;Salário;4200,00;;Ana;",
-      '2026-11-10;Gasto;Pago;mercado do mês;Mercado;1234,56;"Cartão; da Ana";;',
-      "2026-11-20;Gasto;A pagar;luz;Mercado;0,05;;;",
-      "2026-11-21;Gasto;Pago;geladeira;Mercado;60,00;;;3 de 10",
+      "2026-11-05;Receita;Recebida;salário;Salário;4200,00;;Ana;;",
+      '2026-11-10;Gasto;Pago;mercado do mês;Mercado;1234,56;"Cartão; da Ana";;;',
+      "2026-11-20;Gasto;A pagar;luz;Mercado;0,05;;;;",
+      "2026-11-21;Gasto;Pago;geladeira;Mercado;60,00;;;3 de 10;#casa-nova #cozinha",
     ]);
   });
 
@@ -108,5 +109,6 @@ describe("nomeDoCsv", () => {
   it("o mês, ou tudo até o dia em que saiu", () => {
     expect(nomeDoCsv({ mes: "2026-11" })).toBe("despesas-2026-11.csv");
     expect(nomeDoCsv({ tudoAte: "2026-12-02" })).toBe("despesas-tudo-2026-12-02.csv");
+    expect(nomeDoCsv({ buscaEm: "2026-12-02" })).toBe("despesas-busca-2026-12-02.csv");
   });
 });

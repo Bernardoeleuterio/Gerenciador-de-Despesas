@@ -24,7 +24,9 @@ import type {
 // família de exemplo ganhou compras parceladas no cartão.
 // 5: o orçamento e as metas (Etapa 12). A família de exemplo ganhou os
 // limites das categorias e duas metas, com o que já guardou nelas.
-export const VERSAO_DEMO = 5;
+// 6: as tags (Etapa 16). Todo lançamento guardado tem as tags dele, e a
+// família de exemplo ganhou a viagem de férias, marcada com #viagem-praia.
+export const VERSAO_DEMO = 6;
 
 export interface LancamentoGuardado extends Lancamento {
   /** Ordem de criação: desempata lançamentos do mesmo dia. */

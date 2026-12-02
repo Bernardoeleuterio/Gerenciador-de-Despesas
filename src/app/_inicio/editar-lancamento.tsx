@@ -17,6 +17,7 @@ import type {
   TipoLancamento,
 } from "@/lib/dados";
 import { valorNoCampo } from "@/lib/formato";
+import { escreverTags, lerTags } from "@/lib/tags";
 import { categoriaDaDescricao } from "@/lib/lancamento-rapido/previa";
 import { lerValorDigitado } from "@/lib/lancamento-rapido/valor";
 import { quandoVence } from "@/lib/recorrencias";
@@ -25,7 +26,7 @@ import { oQueMudou } from "./lista";
 type CampoComErro = "valor" | "descricao" | "data";
 
 /** Numa parcela, o que pode mudar junto na compra inteira; o valor e o dia são de cada uma. */
-const DA_COMPRA = ["descricao", "categoriaId", "contaId", "pagoPor"] as const;
+const DA_COMPRA = ["descricao", "categoriaId", "contaId", "pagoPor", "tags"] as const;
 
 /** Separa o que vai para a compra inteira do que fica só nesta parcela. */
 function separarDaCompra(mudancas: AlteracaoLancamento): { desta: AlteracaoLancamento; daCompra: AlteracaoDasParcelas } {
@@ -47,9 +48,9 @@ function separarDaCompra(mudancas: AlteracaoLancamento): { desta: AlteracaoLanca
  * esperado, para conferir com o da conta, o dia é o de hoje, e o botão marca
  * como paga.
  *
- * Numa parcela, a descrição, a categoria, a conta e quem pagou mudam nas
- * parcelas todas (dá para desmarcar); o valor e o dia, só nesta. E dá para
- * excluir só a parcela ou a compra inteira.
+ * Numa parcela, a descrição, a categoria, a conta, quem pagou e as tags mudam
+ * nas parcelas todas (dá para desmarcar); o valor e o dia, só nesta. E dá
+ * para excluir só a parcela ou a compra inteira.
  */
 export function EditarLancamento(props: {
   lancamento: Lancamento;
@@ -82,6 +83,7 @@ export function EditarLancamento(props: {
   const [data, setData] = useState(previsto ? hoje : lancamento.data);
   const [contaId, setContaId] = useState(lancamento.contaId ?? "");
   const [pagoPor, setPagoPor] = useState(lancamento.pagoPor ?? (previsto ? eu.id : ""));
+  const [tags, setTags] = useState(() => escreverTags(lancamento.tags));
   const [erro, setErro] = useState<{ campo: CampoComErro | null; texto: string } | null>(null);
   const [ocupado, setOcupado] = useState(false);
   // Numa parcela, mudar a descrição ou a categoria quase sempre vale para a compra inteira
@@ -136,6 +138,7 @@ export function EditarLancamento(props: {
       contaId: contaId || null,
       pagoPor: pagoPor || null,
       status: "pago",
+      tags: lerTags(tags),
     });
     if (Object.keys(mudancas).length === 0) return onFechar();
     if (parcela && naCompraToda) {
@@ -268,6 +271,22 @@ export function EditarLancamento(props: {
           </Campo>
         </div>
 
+        <Campo
+          id={`${id}-tags`}
+          rotulo="Tags"
+          dica="Juntam gastos de categorias diferentes na busca, como os de uma viagem."
+        >
+          <input
+            id={`${id}-tags`}
+            className={campo}
+            autoComplete="off"
+            autoCapitalize="none"
+            placeholder="#viagem-praia"
+            value={tags}
+            onChange={(evento) => setTags(evento.target.value)}
+          />
+        </Campo>
+
         {parcela && (
           <label className="flex items-start gap-3 text-sm">
             <input
@@ -279,7 +298,7 @@ export function EditarLancamento(props: {
             <span>
               Mudar também nas outras {parcela.total - 1} parcelas
               <span className="block text-xs text-zinc-500">
-                A descrição, a categoria, a conta e quem pagou. O valor e o dia são só desta parcela.
+                A descrição, a categoria, a conta, quem pagou e as tags. O valor e o dia são só desta parcela.
               </span>
             </span>
           </label>

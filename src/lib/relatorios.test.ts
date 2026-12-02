@@ -15,6 +15,7 @@ function noDia(data: string): Lancamento {
     pagoPor: null,
     status: "pago",
     parcela: null,
+    tags: [],
   };
 }
 

@@ -52,6 +52,8 @@ export interface Previa {
   pagoPor: string | null;
   /** Em quantas vezes: 1 é à vista. Parcelado, o valor do `novo` é o total da compra. */
   parcelas: number;
+  /** As tags do texto ("#viagem-praia"), sem o "#". Numa compra parcelada, vão em todas as parcelas. */
+  tags: string[];
   bloqueio: Bloqueio | null;
   /** Pronto para salvar — só quando não há bloqueio. */
   novo: NovoLancamento | null;
@@ -128,6 +130,7 @@ export function montarPrevia(
           categoriaId: categoriaId!,
           contaId,
           pagoPor,
+          tags: lido.tags,
         }
       : null;
 
@@ -144,6 +147,7 @@ export function montarPrevia(
     contasPossiveis,
     pagoPor,
     parcelas,
+    tags: lido.tags,
     bloqueio,
     novo,
   };

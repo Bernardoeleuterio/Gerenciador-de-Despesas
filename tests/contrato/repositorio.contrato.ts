@@ -99,7 +99,29 @@ export function testarContrato(criar: () => Promise<Repositorio>) {
       pagoPor: eu.id,
       status: "pago",
       parcela: null,
+      tags: [],
     });
+  });
+
+  it("as tags voltam normalizadas e sem repetir; mudar troca a lista inteira", async () => {
+    const criado = await repo.criarLancamento({ ...base, tags: ["#Viagem Praia", "viagem-praia", "São_João"] });
+    expect(criado.tags).toEqual(["viagem-praia", "sao-joao"]);
+    const mudado = await repo.alterarLancamento(criado.id, { tags: ["reforma"] });
+    expect(mudado).toEqual({ ...criado, tags: ["reforma"] });
+    expect(await repo.lancamentosDoMes("2026-11")).toEqual([mudado]);
+    expect(await repo.alterarLancamento(criado.id, { tags: [] })).toEqual({ ...criado, tags: [] });
+  });
+
+  it("recusa tag vazia, comprida demais ou mais de dez tags, sem mudar nada", async () => {
+    await expect(repo.criarLancamento({ ...base, tags: ["#"] })).rejects.toMatchObject({ codigo: "invalido" });
+    await expect(repo.criarLancamento({ ...base, tags: ["a".repeat(41)] })).rejects.toMatchObject({
+      codigo: "invalido",
+    });
+    const onze = Array.from({ length: 11 }, (_, i) => `tag-${i}`);
+    await expect(repo.criarLancamento({ ...base, tags: onze })).rejects.toMatchObject({ codigo: "invalido" });
+    const criado = await repo.criarLancamento({ ...base, tags: ["viagem"] });
+    await expect(repo.alterarLancamento(criado.id, { tags: onze })).rejects.toMatchObject({ codigo: "invalido" });
+    expect(await repo.lancamentosDoMes("2026-11")).toEqual([criado]);
   });
 
   it("dá para dizer que ninguém em especial pagou", async () => {
@@ -353,6 +375,7 @@ export function testarContrato(criar: () => Promise<Repositorio>) {
         pagoPor: ana.id,
         status: "previsto",
         parcela: null,
+        tags: [],
       },
     ]);
     expect(await repo.gerarPrevistos()).toBe(0);
@@ -474,7 +497,8 @@ export function testarContrato(criar: () => Promise<Repositorio>) {
     }));
 
   it("compra parcelada: as parcelas voltam na ordem, ligadas pela mesma compra, cada uma no seu mês", async () => {
-    const parcelas = await repo.criarParcelas(geladeira());
+    const parcelas = await repo.criarParcelas(geladeira(10, { tags: ["casa-nova"] }));
+    expect(parcelas.every((p) => p.tags.length === 1 && p.tags[0] === "casa-nova")).toBe(true);
     expect(parcelas.map((p) => p.parcela?.numero)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
     expect(new Set(parcelas.map((p) => p.parcela?.parcelamentoId)).size).toBe(1);
     expect(parcelas.every((p) => p.parcela?.total === 10 && p.status === "pago")).toBe(true);
@@ -500,9 +524,20 @@ export function testarContrato(criar: () => Promise<Repositorio>) {
     const parcelas = await repo.criarParcelas(geladeira(3));
     const compra = parcelas[0].parcela!.parcelamentoId;
 
-    const mudadas = await repo.alterarParcelas(compra, { descricao: "tv", categoriaId: lazer.id, contaId: conta.id });
+    const mudadas = await repo.alterarParcelas(compra, {
+      descricao: "tv",
+      categoriaId: lazer.id,
+      contaId: conta.id,
+      tags: ["casa-nova"],
+    });
     expect(mudadas).toEqual(
-      parcelas.map((parcela) => ({ ...parcela, descricao: "tv", categoriaId: lazer.id, contaId: conta.id })),
+      parcelas.map((parcela) => ({
+        ...parcela,
+        descricao: "tv",
+        categoriaId: lazer.id,
+        contaId: conta.id,
+        tags: ["casa-nova"],
+      })),
     );
     expect(await repo.lancamentosEntre("2026-11-01", "2027-01-31")).toEqual([mudadas[2], mudadas[1], mudadas[0], avulso]);
   });

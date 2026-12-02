@@ -104,6 +104,7 @@ interface LinhaLancamento {
   parcelamento_id: string | null;
   parcela_num: number | null;
   parcela_total: number | null;
+  tags: string[];
 }
 
 interface LinhaRegra {
@@ -120,7 +121,7 @@ function paraRegra(linha: LinhaRegra): Regra {
 
 // Uma string só (sem "+"): o supabase-js lê o tipo das colunas a partir do texto
 const COLUNAS_LANCAMENTO =
-  "id, tipo, valor_centavos, data, descricao, categoria_id, conta_id, pago_por, status, parcelamento_id, parcela_num, parcela_total";
+  "id, tipo, valor_centavos, data, descricao, categoria_id, conta_id, pago_por, status, parcelamento_id, parcela_num, parcela_total, tags";
 
 interface LinhaRecorrencia {
   id: string;
@@ -231,6 +232,7 @@ const COLUNA: Record<keyof NovoLancamento, keyof LinhaLancamento> = {
   contaId: "conta_id",
   pagoPor: "pago_por",
   status: "status",
+  tags: "tags",
 };
 
 function paraLancamento(linha: LinhaLancamento): Lancamento {
@@ -248,6 +250,7 @@ function paraLancamento(linha: LinhaLancamento): Lancamento {
       linha.parcelamento_id === null
         ? null
         : { parcelamentoId: linha.parcelamento_id, numero: linha.parcela_num!, total: linha.parcela_total! },
+    tags: linha.tags ?? [],
   };
 }
 
@@ -263,6 +266,7 @@ function linhaNova(dados: NovoLancamento, familiaId: string, euId: string) {
     conta_id: dados.contaId ?? null,
     pago_por: dados.pagoPor === undefined ? euId : dados.pagoPor,
     status: dados.status ?? "pago",
+    tags: dados.tags ?? [],
     // criado_por fica com o banco: o default é auth.uid(), e o RLS confere
   };
 }

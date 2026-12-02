@@ -183,6 +183,45 @@ describe("schema", () => {
     await db.exec("delete from lancamentos where parcelamento_id = '00000000-0000-4000-8000-0000000000aa'");
   });
 
+  it("as tags: minúsculas, sem acento, com hífen entre as partes, sem repetir e até dez", async () => {
+    const mercado = await categoria(FAMILIA_A, "Mercado");
+    const comTags = (tags: string[]) =>
+      db.query<{ tags: string[] }>(
+        `insert into lancamentos (familia_id, tipo, valor_centavos, data, descricao, categoria_id, tags)
+         values ($1, 'despesa', 5000, current_date, 'pousada', $2, $3) returning tags`,
+        [FAMILIA_A, mercado, tags],
+      );
+    const { rows } = await comTags(["viagem-praia", "natal-2026"]);
+    expect(rows[0].tags).toEqual(["viagem-praia", "natal-2026"]);
+    const semTag = await lancar({ familia: FAMILIA_A, categoria: mercado });
+    const { rows: vazias } = await db.query<{ tags: string[] }>("select tags from lancamentos where id = $1", [
+      semTag.rows[0].id,
+    ]);
+    expect(vazias[0].tags).toEqual([]);
+
+    const recusadas = [
+      ["Viagem"],
+      ["viagem praia"],
+      ["são-joão"],
+      ["-praia"],
+      ["praia--sul"],
+      [""],
+      ["a".repeat(41)],
+      ["praia", "praia"],
+      Array.from({ length: 11 }, (_, i) => `tag-${i}`),
+    ];
+    for (const tags of recusadas) await expect(comTags(tags), tags.join(",")).rejects.toThrow(/check constraint/);
+    await expect(
+      db.query(
+        `insert into lancamentos (familia_id, tipo, valor_centavos, data, descricao, categoria_id, tags)
+         values ($1, 'despesa', 5000, current_date, 'pousada', $2, array[null]::text[])`,
+        [FAMILIA_A, mercado],
+      ),
+    ).rejects.toThrow(/check constraint/);
+    await db.query("delete from lancamentos where familia_id = $1 and descricao = 'pousada'", [FAMILIA_A]);
+    await db.query("delete from lancamentos where id = $1", [semTag.rows[0].id]);
+  });
+
   it("cartão exige fechamento e vencimento; conta comum não aceita esses dias", async () => {
     await expect(
       db.query("insert into contas (familia_id, nome, tipo) values ($1, 'Cartão', 'cartao')", [FAMILIA_A]),
@@ -252,6 +291,23 @@ describe("RLS: uma família não enxerga a outra", () => {
         db.query("update lancamentos set criado_por = $1 where id = $2", [MEMBRO_A, rows[0].id]),
       ).rejects.toThrow(/permission denied/);
     });
+  });
+
+  it("muda as tags do próprio lançamento; as da outra família, nem vê", async () => {
+    const mercadoA = await categoria(FAMILIA_A, "Mercado");
+    await como(MEMBRO_A, async () => {
+      const { rows } = await lancar({ familia: FAMILIA_A, categoria: mercadoA });
+      const { rows: mudadas } = await db.query<{ tags: string[] }>(
+        "update lancamentos set tags = $1 where id = $2 returning tags",
+        [["viagem-praia"], rows[0].id],
+      );
+      expect(mudadas[0].tags).toEqual(["viagem-praia"]);
+      const { rowCount } = await db.query("update lancamentos set tags = $1 where id = $2", [["invasao"], LANCAMENTO_B]);
+      expect(rowCount).toBe(0);
+      await db.query("delete from lancamentos where id = $1", [rows[0].id]);
+    });
+    const { rows } = await db.query<{ tags: string[] }>("select tags from lancamentos where id = $1", [LANCAMENTO_B]);
+    expect(rows[0].tags).toEqual([]);
   });
 
   it("não lança em nome de outra pessoa", async () => {

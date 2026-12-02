@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { FORMA_DA_TAG, MAXIMO_DE_TAGS, TAMANHO_DA_TAG, normalizarTag } from "@/lib/tags";
 import {
   ErroRepositorio,
   type AlteracaoConta,
@@ -21,6 +22,15 @@ import {
 z.config({ jitless: true });
 
 /**
+ * As tags de um lançamento: normalizadas ("#Viagem Praia" → "viagem-praia"),
+ * sem repetir e até dez — o mesmo que o `check` do banco exige.
+ */
+const esquemaTags = z
+  .array(z.string().transform(normalizarTag))
+  .transform((tags) => [...new Set(tags)])
+  .pipe(z.array(z.string().min(1).max(TAMANHO_DA_TAG).regex(FORMA_DA_TAG)).max(MAXIMO_DE_TAGS));
+
+/**
  * As regras de um lançamento, as mesmas do banco (os `check` da migração).
  *
  * No modo família elas adiantam o erro antes da ida ao servidor — quem garante
@@ -36,6 +46,7 @@ const esquemaNovoLancamento = z.strictObject({
   contaId: z.uuid().nullable().optional(),
   pagoPor: z.uuid().nullable().optional(),
   status: z.enum(["previsto", "pago"]).optional(),
+  tags: esquemaTags.optional(),
 });
 
 const esquemaAlteracaoLancamento = esquemaNovoLancamento.partial();
@@ -46,6 +57,7 @@ const esquemaAlteracaoDasParcelas = esquemaNovoLancamento.pick({
   categoriaId: true,
   contaId: true,
   pagoPor: true,
+  tags: true,
 }).partial();
 
 /** De 2 a 48 parcelas, como o `check` do banco. */

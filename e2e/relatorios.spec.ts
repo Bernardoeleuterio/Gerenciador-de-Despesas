@@ -8,7 +8,7 @@ import { comecarComAFamiliaVazia } from "./familia-vazia";
 
 /** Como a tela escreve o valor (sem o espaço que não quebra, para comparar com o texto). */
 function reais(centavos: number): string {
-  return formatarReais(centavos).replace(/ /g, " ");
+  return formatarReais(centavos).replace(/\u00a0/g, " ");
 }
 
 function itemDa(lista: Locator, nome: string) {

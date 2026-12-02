@@ -1,4 +1,5 @@
 import type { Categoria, Conta, Lancamento, Membro } from "@/lib/dados/repositorio";
+import { escreverTags } from "@/lib/tags";
 
 // Os lançamentos em CSV, para abrir no Excel ou no Google Planilhas: um
 // arquivo montado no próprio navegador, nos dois modos, sem servidor.
@@ -23,10 +24,11 @@ export const COLUNAS_DO_CSV = [
   "Conta",
   "Quem pagou",
   "Parcela",
+  "Tags",
 ] as const;
 
 /** O BOM do UTF-8: sem ele, o Excel abre o arquivo com os acentos trocados. */
-const BOM = "﻿";
+const BOM = "\uFEFF";
 
 /**
  * Um campo de texto do CSV. O que começa como fórmula (`=`, `+`, `-`, `@`)
@@ -54,7 +56,8 @@ function situacao(lancamento: Lancamento): string {
  * e vírgula entre as colunas, vírgula nos centavos, a data em `AAAA-MM-DD` (que
  * nenhuma planilha confunde) e o BOM na frente. Do dia mais antigo para o mais
  * novo; no mesmo dia, na ordem em que foram lançados (o repositório manda o
- * mais recente primeiro). A parcela sai como "3 de 10": "3/10" viraria data.
+ * mais recente primeiro). A parcela sai como "3 de 10": "3/10" viraria data;
+ * as tags, como na tela: "#viagem-praia #ferias".
  */
 export function lancamentosEmCsv(lancamentos: readonly Lancamento[], catalogo: CatalogoDoCsv): string {
   const categoria = new Map(catalogo.categorias.map((item) => [item.id, item.nome]));
@@ -73,12 +76,18 @@ export function lancamentosEmCsv(lancamentos: readonly Lancamento[], catalogo: C
       campo(lancamento.contaId === null ? "" : (conta.get(lancamento.contaId) ?? "")),
       campo(lancamento.pagoPor === null ? "" : (membro.get(lancamento.pagoPor) ?? "")),
       lancamento.parcela ? `${lancamento.parcela.numero} de ${lancamento.parcela.total}` : "",
+      escreverTags(lancamento.tags),
     ].join(";"),
   );
   return BOM + [COLUNAS_DO_CSV.join(";"), ...linhas].join("\r\n") + "\r\n";
 }
 
-/** O nome do arquivo: "despesas-2026-11.csv", ou "despesas-tudo-2026-12-02.csv" (com o dia em que saiu). */
-export function nomeDoCsv(periodo: { mes: string } | { tudoAte: string }): string {
-  return "mes" in periodo ? `despesas-${periodo.mes}.csv` : `despesas-tudo-${periodo.tudoAte}.csv`;
+/**
+ * O nome do arquivo: "despesas-2026-11.csv"; tudo, ou o resultado de uma
+ * busca, com o dia em que saiu ("despesas-tudo-2026-12-02.csv",
+ * "despesas-busca-2026-12-02.csv").
+ */
+export function nomeDoCsv(periodo: { mes: string } | { tudoAte: string } | { buscaEm: string }): string {
+  if ("mes" in periodo) return `despesas-${periodo.mes}.csv`;
+  return "tudoAte" in periodo ? `despesas-tudo-${periodo.tudoAte}.csv` : `despesas-busca-${periodo.buscaEm}.csv`;
 }
