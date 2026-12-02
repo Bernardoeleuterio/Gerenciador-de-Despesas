@@ -94,12 +94,13 @@ try {
   await orcamento.pagina.screenshot({ path: `${PASTA}orcamento.png` });
   await orcamento.contexto.close();
 
-  // A lista dia a dia, no tema escuro
+  // A busca pela tag da viagem, no tema escuro: categorias diferentes, numa busca só
   const escuro = await abrir("dark");
-  await escuro.pagina
-    .getByRole("region", { name: "Gastos e receitas do mês" })
-    .evaluate((lista) => lista.scrollIntoView({ block: "start" }));
-  await escuro.pagina.screenshot({ path: `${PASTA}lista-escuro.png` });
+  await escuro.pagina.getByRole("link", { name: "Busca", exact: true }).click();
+  await escuro.pagina.getByRole("button", { name: /^#viagem-praia/ }).click();
+  await escuro.pagina.getByRole("status").waitFor();
+  await escuro.pagina.getByLabel("Buscar").blur();
+  await escuro.pagina.screenshot({ path: `${PASTA}busca-escuro.png` });
   await escuro.contexto.close();
 
   // A fatura do cartão no mês, com as compras do período

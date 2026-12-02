@@ -12,12 +12,12 @@ App para a família lançar gastos em segundos — digitando `50 ifood` — e ve
 <p align="center">
   <img src="docs/prints/orcamento.png" width="250" alt="O orçamento do mês: a renda com destino e o limite de cada categoria, com a barra e o ritmo">
   <img src="docs/prints/cartoes.png" width="250" alt="A fatura do cartão no mês, com o total, o vencimento e as compras do período">
-  <img src="docs/prints/lista-escuro.png" width="250" alt="A lista do mês dia a dia, no tema escuro, com as parcelas marcadas como 3/10">
+  <img src="docs/prints/busca-escuro.png" width="250" alt="A busca pela tag #viagem-praia, no tema escuro: sete gastos de categorias diferentes, com o total e a lista dia a dia">
 </p>
 
 <p align="center"><sub>Prints da demo, com dados fictícios.</sub></p>
 
-> 🚧 **Em desenvolvimento.** O MVP está pronto e no ar nas duas versões: o lançamento rápido, o mês na tela em tempo real, o login por convite, a demo pública com uma família de exemplo e o app instalável no celular. O controle do mês também: as receitas e o saldo, as contas fixas, o cartão de crédito com as parcelas e o orçamento por categoria, com as metas de economia. Na análise, já estão os relatórios — os gráficos do mês, a evolução e a visão por semana —, o resumo do dia 1 e a exportação em CSV. A seguir, a busca, os filtros e as tags.
+> 🚧 **Em desenvolvimento.** O MVP está pronto e no ar nas duas versões: o lançamento rápido, o mês na tela em tempo real, o login por convite, a demo pública com uma família de exemplo e o app instalável no celular. O controle do mês também: as receitas e o saldo, as contas fixas, o cartão de crédito com as parcelas e o orçamento por categoria, com as metas de economia. A análise também: os relatórios — os gráficos do mês, a evolução e a visão por semana —, o resumo do dia 1, a exportação em CSV e a busca, com filtros e tags. A seguir, a automação: lançar pelo Telegram.
 
 ## Duas versões do mesmo código
 
@@ -70,11 +70,12 @@ Um campo só: o texto vira um lançamento. Quem faz isso é `interpretar()` (`sr
 | `600 geladeira 10x nubank` | R$ 600,00 · Moradia · 10 parcelas de R$ 60,00, no cartão Nubank |
 | `tênis em 3x de 99,90` | R$ 299,70 · Compras e cuidados · 3 parcelas de R$ 99,90 |
 | `+3500 salário` | Receita de R$ 3.500,00 · Salário |
+| `120 restaurante #viagem-praia` | R$ 120,00 · Delivery e restaurantes · com a tag *viagem-praia* |
 | `2 pizzas 80` | Não chuta: pergunta se o valor é 2 ou 80 |
 
 Ponto é milhar e vírgula é centavo, como no Brasil. "Dia 12", "12/11" e "sexta" são os mais recentes que não passam de hoje. A categoria vem primeiro das regras que a família ensinou e, depois, de palavras-chave — só entre as do tipo do lançamento: `+1500 aluguel` é renda extra, e `1500 aluguel` é moradia. Os casos do dia a dia ficam em `casos.test.ts`, um por linha.
 
-Na tela, o campo fica fixo embaixo e já abre com o foco. Enquanto se digita, a prévia aparece em chips — valor, tipo, categoria, dia, conta, quem pagou (ou recebeu) e, na compra parcelada, as parcelas — e cada um troca com um toque. O chip de tipo é o caminho da receita para quem não sabe do `+`: um toque troca gasto por receita, e a categoria vem junto. Enter salva, o gasto entra na lista na hora e um "Desfazer" fica 5 segundos à vista. Quem corrige a categoria vê a pergunta "sempre que aparecer *seu zé*?": com o sim, nasce uma regra da família. Sem valor, o Enter abre o campo de valor em vez de chutar.
+Na tela, o campo fica fixo embaixo e já abre com o foco. Enquanto se digita, a prévia aparece em chips — valor, tipo, categoria, dia, conta, quem pagou (ou recebeu), na compra parcelada as parcelas e, com `#`, as tags — e cada um troca com um toque (a tag, não: ela é o que está escrito). O chip de tipo é o caminho da receita para quem não sabe do `+`: um toque troca gasto por receita, e a categoria vem junto. Enter salva, o gasto entra na lista na hora e um "Desfazer" fica 5 segundos à vista. Quem corrige a categoria vê a pergunta "sempre que aparecer *seu zé*?": com o sim, nasce uma regra da família. Sem valor, o Enter abre o campo de valor em vez de chutar.
 
 ## O mês na tela
 
@@ -136,6 +137,15 @@ Na tela *Relatórios*, o mês em gráficos, feitos em HTML e CSS, sem biblioteca
 - **Sem fórmula escondida (CSV injection):** texto que começa como fórmula (`=`, `+`, `-`, `@`) ganha um apóstrofo na frente. Sem isso, uma descrição como `=HIPERLINK(...)` viraria fórmula ao abrir o arquivo no Excel.
 
 **O aceite:** o resumo do dia 1 chega sem ninguém pedir. Os testes de tela param o relógio: no dia 1, a tela inicial abre com o resumo de novembro e os números do `resumo.ts`, os mesmos dos relatórios de novembro; no dia 8, ele já não aparece; e, com o app aberto na virada do mês, ele aparece sem ninguém recarregar. Outro teste baixa o CSV do mês e o de tudo, e confere que os gastos do arquivo somam o mesmo que a tela.
+
+## Busca e tags
+
+- **A tag junta o que a categoria separa.** Numa viagem, a pousada vai para Lazer, o restaurante para Delivery e restaurantes e o pedágio para Transporte; com `#viagem-praia` em cada um, a busca junta tudo, de qualquer mês, com o total. A tag entra pelo lançamento rápido (`120 restaurante #viagem-praia`) ou pela edição, vale para todas as parcelas de uma compra e sai no CSV.
+- **A tela *Busca*:** parte da descrição — sem diferença de acento nem de maiúscula — ou uma `#tag`, e os filtros de categoria, quem pagou, conta e período (este mês, mês passado, os últimos 3 meses, este ano ou as datas que quiser). As tags da família ficam embaixo do campo, cada uma com quantos lançamentos tem. O total sai do `resumo.ts`, e o resultado baixa em CSV.
+- **Uma função pura, no navegador:** a tela busca os lançamentos da família uma vez e filtra na hora (`src/lib/busca.ts`). Com o tamanho de uma família, é instantâneo, e igual nos dois modos.
+- **No banco, uma lista de textos no próprio lançamento** (`tags text[]`), sem tabela à parte, com um `check` que exige o formato — minúscula, sem acento, hífen entre as partes, sem repetir e até dez. A tela e a demo normalizam do mesmo jeito: `#Viagem Praia` vira `viagem-praia`.
+
+**O aceite:** achar todos os gastos de uma viagem numa busca só. Um teste de tela lança uma viagem de quatro categorias, em dois meses, com uma padaria no meio, e confere que a busca por `#viagem-praia` traz os quatro gastos, com o total, e que os filtros apertam a busca. Na demo, a família de exemplo passa um fim de semana na praia todo janeiro e todo julho — é só tocar na tag.
 
 ## No celular, como app
 
@@ -227,6 +237,7 @@ O schema vive em `supabase/migrations/` e só muda por migração. Tudo pertence
 - **Chaves estrangeiras compostas** impedem apontar para dado de outra família — uma FK simples passaria, porque FK ignora o RLS. A da categoria leva o tipo junto: receita só vai para categoria de receita, e uma categoria com lançamentos não troca de tipo por baixo deles.
 - **A função que gera os previstos roda com os privilégios de quem chama** (`security invoker`): o RLS vale lá dentro também, e ela só alcança as contas fixas da família de quem abriu o app.
 - **Privilégios de coluna** impedem mover um lançamento para outra família ou trocar o autor num `UPDATE`.
+- **As tags têm formato garantido pelo banco:** um `check` confere cada tag da lista, numa função do schema `privado`.
 - **Sem login, nada:** o papel `anon` não tem nem permissão de tabela.
 
 Os testes em `tests/banco/` sobem um Postgres em memória ([PGlite](https://pglite.dev)), aplicam as migrações e provam o isolamento com duas famílias e as regras dos convites. Rodam no `npm test`, sem Docker. No CI, as mesmas migrações também sobem num Supabase local (banco, Auth, API e Realtime), seguidas do advisor de segurança, dos testes de contrato do `RepositorioSupabase`, do login por convite de ponta a ponta, do tempo real entre duas pessoas de famílias diferentes, do aceite do total do mês e das contas fixas geradas por duas pessoas ao mesmo tempo (`tests/supabase/`).
@@ -234,11 +245,11 @@ Os testes em `tests/banco/` sobem um Postgres em memória ([PGlite](https://pgli
 ## Estrutura
 
 ```text
-src/app/          telas (App Router): início, entrar, membros, contas fixas, cartões, orçamento e relatórios; o manifest e os ícones
+src/app/          telas (App Router): início, entrar, membros, contas fixas, cartões, orçamento, relatórios e busca; o manifest e os ícones
 src/app/_inicio/  a tela do dia a dia: o resumo do dia 1, o mês em números, a lista dia a dia, a edição e o campo de lançamento
 src/componentes/  pedaços de tela usados em mais de um lugar
 src/proxy.ts      renova a sessão e manda para o login (modo família)
-src/lib/          regras e configuração, sem tela (modo.ts, resumo.ts, relatorios.ts, fechamento.ts, exportar.ts, cartao.ts, orcamento.ts, seguranca.ts)
+src/lib/          regras e configuração, sem tela (modo.ts, resumo.ts, relatorios.ts, fechamento.ts, exportar.ts, busca.ts, tags.ts, cartao.ts, orcamento.ts, seguranca.ts)
 src/lib/dados/    a interface Repositorio, as duas implementações e a família de exemplo da demo
 src/lib/lancamento-rapido/  o parser do campo de lançamento ("50 ifood")
 src/lib/supabase/ os clientes do Supabase: navegador (cookies) e servidor
