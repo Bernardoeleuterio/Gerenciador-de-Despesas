@@ -17,7 +17,7 @@ App para a família lançar gastos em segundos — digitando `50 ifood` — e ve
 
 <p align="center"><sub>Prints da demo, com dados fictícios.</sub></p>
 
-> 🚧 **Em desenvolvimento.** O MVP está pronto e no ar nas duas versões: o lançamento rápido, o mês na tela em tempo real, o login por convite, a demo pública com uma família de exemplo e o app instalável no celular. O controle do mês também: as receitas e o saldo, as contas fixas, o cartão de crédito com as parcelas e o orçamento por categoria, com as metas de economia. A análise começou pelos relatórios, com os gráficos do mês, a evolução e a visão por semana. A seguir, o resumo do mês, a exportação e a busca.
+> 🚧 **Em desenvolvimento.** O MVP está pronto e no ar nas duas versões: o lançamento rápido, o mês na tela em tempo real, o login por convite, a demo pública com uma família de exemplo e o app instalável no celular. O controle do mês também: as receitas e o saldo, as contas fixas, o cartão de crédito com as parcelas e o orçamento por categoria, com as metas de economia. Na análise, já estão os relatórios — os gráficos do mês, a evolução e a visão por semana —, o resumo do dia 1 e a exportação em CSV. A seguir, a busca, os filtros e as tags.
 
 ## Duas versões do mesmo código
 
@@ -129,6 +129,14 @@ Na tela *Relatórios*, o mês em gráficos, feitos em HTML e CSS, sem biblioteca
 
 **O aceite:** os números dos relatórios são os mesmos da tela do mês, porque os dois saem do `resumo.ts`. Um teste de tela lê o total, as categorias e as pessoas na tela do mês da família de exemplo e confere os mesmos valores nos relatórios, com as semanas somando o mês; os testes do `resumo.ts` sorteiam meses e conferem a mesma soma, centavo por centavo.
 
+## Resumo do mês e exportação
+
+- **O resumo do dia 1 aparece sozinho.** Na primeira semana do mês, a tela inicial abre com o resumo do mês que fechou: o gasto, a variação contra o mês anterior, as três categorias onde mais saiu e quanto somam as contas fixas do mês novo, com um link para aquele mês nos relatórios. Vale também para quem está com o app aberto na virada do mês. Fechado, não volta naquele aparelho — o celular só lembra até que mês fechou, como lembra a conta de sempre. Os números saem do `resumo.ts`, e a mesma função pura (`src/lib/fechamento.ts`) serve ao bot do Telegram, quando ele vier.
+- **Exportar em CSV,** nos relatórios: o mês na tela ou tudo, gastos e receitas, também os previstos. O arquivo é montado no próprio navegador, nos dois modos, do jeito que o Excel em português abre direto: ponto e vírgula entre as colunas, vírgula nos centavos, a data em `AAAA-MM-DD` e o BOM do UTF-8 na frente (sem ele, os acentos saem trocados). A parcela sai como "3 de 10", porque "3/10" viraria data.
+- **Sem fórmula escondida (CSV injection):** texto que começa como fórmula (`=`, `+`, `-`, `@`) ganha um apóstrofo na frente. Sem isso, uma descrição como `=HIPERLINK(...)` viraria fórmula ao abrir o arquivo no Excel.
+
+**O aceite:** o resumo do dia 1 chega sem ninguém pedir. Os testes de tela param o relógio: no dia 1, a tela inicial abre com o resumo de novembro e os números do `resumo.ts`, os mesmos dos relatórios de novembro; no dia 8, ele já não aparece; e, com o app aberto na virada do mês, ele aparece sem ninguém recarregar. Outro teste baixa o CSV do mês e o de tudo, e confere que os gastos do arquivo somam o mesmo que a tela.
+
 ## No celular, como app
 
 O app se instala direto do navegador, sem loja (é um PWA): ganha ícone na tela inicial e abre sem a barra do navegador.
@@ -227,10 +235,10 @@ Os testes em `tests/banco/` sobem um Postgres em memória ([PGlite](https://pgli
 
 ```text
 src/app/          telas (App Router): início, entrar, membros, contas fixas, cartões, orçamento e relatórios; o manifest e os ícones
-src/app/_inicio/  a tela do dia a dia: o mês em números, a lista dia a dia, a edição e o campo de lançamento
+src/app/_inicio/  a tela do dia a dia: o resumo do dia 1, o mês em números, a lista dia a dia, a edição e o campo de lançamento
 src/componentes/  pedaços de tela usados em mais de um lugar
 src/proxy.ts      renova a sessão e manda para o login (modo família)
-src/lib/          regras e configuração, sem tela (modo.ts, resumo.ts, relatorios.ts, cartao.ts, orcamento.ts, seguranca.ts)
+src/lib/          regras e configuração, sem tela (modo.ts, resumo.ts, relatorios.ts, fechamento.ts, exportar.ts, cartao.ts, orcamento.ts, seguranca.ts)
 src/lib/dados/    a interface Repositorio, as duas implementações e a família de exemplo da demo
 src/lib/lancamento-rapido/  o parser do campo de lançamento ("50 ifood")
 src/lib/supabase/ os clientes do Supabase: navegador (cookies) e servidor
