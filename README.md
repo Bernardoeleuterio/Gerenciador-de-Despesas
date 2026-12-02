@@ -17,7 +17,7 @@ App para a família lançar gastos em segundos — digitando `50 ifood` — e ve
 
 <p align="center"><sub>Prints da demo, com dados fictícios.</sub></p>
 
-> 🚧 **Em desenvolvimento.** O MVP está pronto e no ar nas duas versões: o lançamento rápido, o mês na tela em tempo real, o login por convite, a demo pública com uma família de exemplo e o app instalável no celular. O controle do mês também: as receitas e o saldo, as contas fixas, o cartão de crédito com as parcelas e o orçamento por categoria, com as metas de economia. A análise também: os relatórios — os gráficos do mês, a evolução e a visão por semana —, o resumo do dia 1, a exportação em CSV e a busca, com filtros e tags. A seguir, a automação: lançar pelo Telegram.
+> 🚧 **Em desenvolvimento.** O MVP está pronto e no ar nas duas versões: o lançamento rápido, o mês na tela em tempo real, o login por convite, a demo pública com uma família de exemplo e o app instalável no celular. O controle do mês também: as receitas e o saldo, as contas fixas, o cartão de crédito com as parcelas e o orçamento por categoria, com as metas de economia. A análise também: os relatórios — os gráficos do mês, a evolução e a visão por semana —, o resumo do dia 1, a exportação em CSV e a busca, com filtros e tags. E começou a automação: lançar pelo Telegram, com o mesmo jeito de escrever e um ✅ para confirmar. A seguir, o bot simulado dentro da demo.
 
 ## Duas versões do mesmo código
 
@@ -147,6 +147,19 @@ Na tela *Relatórios*, o mês em gráficos, feitos em HTML e CSS, sem biblioteca
 
 **O aceite:** achar todos os gastos de uma viagem numa busca só. Um teste de tela lança uma viagem de quatro categorias, em dois meses, com uma padaria no meio, e confere que a busca por `#viagem-praia` traz os quatro gastos, com o total, e que os filtros apertam a busca. Na demo, a família de exemplo passa um fim de semana na praia todo janeiro e todo julho — é só tocar na tag.
 
+## Bot no Telegram
+
+Na versão da família, dá para lançar sem abrir o app: `50 ifood` para o bot da família, no Telegram, e um toque em ✅ Confirmar. O gasto entra no app na hora, em nome de quem mandou — e quem está com o app aberto vê chegar, pelo tempo real.
+
+- **O mesmo jeito de escrever:** o bot usa o mesmo `montarPrevia()` do campo de lançamento — valor, data, conta, parcelas, receita com `+` e tags. A resposta é a prévia, com ✅ Confirmar e ✏️ Corrigir; nada é gravado sem o ✅. O ✏️ descarta e pede de novo; com dois valores possíveis (`2 pizzas 80`), o bot pergunta em vez de chutar.
+- **Ligar o Telegram:** na tela *Telegram*, cada pessoa gera um código de 6 dígitos, que vale 10 minutos e serve uma vez só, e manda `/vincular 123456` ao bot. Quem não ligou o Telegram é ignorado. O `/vincular` só vale na conversa com o bot (no grupo, o código ficaria à vista) e tem limite de tentativas — por pessoa e de todo mundo junto, para ninguém adivinhar um código entre um milhão.
+- **No grupo da família:** com o *privacy mode* desligado, o bot lê o grupo, mas só responde ao que parece um lançamento — que começa pelo valor (`50 ifood`) ou diz a categoria (`ifood 50`). "Chego em 10 minutos" não vira gasto. O ✅ de cada prévia é só de quem a mandou.
+- **Rate limit por chat:** 20 mensagens por minuto; passou disso, o bot fica quieto até a janela virar.
+- **Um webhook na própria app,** sem servidor a mais: o Telegram chama `/api/telegram` com um segredo no header `X-Telegram-Bot-Api-Secret-Token`, e sem ele nada é lido (a comparação é em tempo constante). Na demo, a rota nem existe; o bot simulado dela é a próxima etapa.
+- **No banco:** o webhook não tem a sessão de ninguém, então fala com o banco pela chave secreta — só no servidor — e só chama as funções `bot_*`, que só ela executa. Cada uma parte do usuário do Telegram e chega na família pelo vínculo; o ✅ grava como qualquer lançamento, com as FKs compostas e os `check` valendo. A prévia guarda os lançamentos prontos e vence em um dia; desligar o Telegram leva as que esperavam.
+
+**O aceite:** `50 ifood` mandado no Telegram aparece no app em menos de 5 segundos. No CI, contra o Supabase local, um teste gera o código no app, liga um Telegram de mentira pelo `/vincular`, manda `50 ifood`, aperta ✅ e cronometra até o lançamento chegar ao app aberto, pelo tempo real — só o Telegram é simulado; o banco, as funções do bot e o Realtime são os de verdade.
+
 ## No celular, como app
 
 O app se instala direto do navegador, sem loja (é um PWA): ganha ícone na tela inicial e abre sem a barra do navegador.
@@ -172,7 +185,7 @@ A sessão fica em cookies (`@supabase/ssr`): o `proxy.ts` renova o token e manda
 
 ## Stack
 
-Next.js 16 (App Router) · TypeScript · Tailwind CSS 4 · Supabase · Vitest · Playwright · GitHub Actions
+Next.js 16 (App Router) · TypeScript · Tailwind CSS 4 · Supabase · Telegram Bot API · Vitest · Playwright · GitHub Actions
 
 ## Rodando localmente
 
@@ -216,11 +229,26 @@ Uma vez, para o projeto de verdade:
 Com a família configurada e testada no `npm run dev`:
 
 1. **Vercel:** *Add New › Project* e importe este repositório (o Next.js é detectado sozinho), com um nome que não dê para adivinhar a partir do endereço da demo.
-2. **Variáveis**, só no ambiente *Production*: `NEXT_PUBLIC_MODO=familia`, `NEXT_PUBLIC_SUPABASE_URL` e `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. Mais nada: a chave secreta e o e-mail do admin ficam no `.env.local`, só para o seed. Sem essas variáveis, os previews de branch sobem em demo.
+2. **Variáveis**, só no ambiente *Production*: `NEXT_PUBLIC_MODO=familia`, `NEXT_PUBLIC_SUPABASE_URL` e `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` — e, para o bot, as três [do Telegram](#ligando-o-bot-do-telegram). O e-mail do admin fica no `.env.local`, só para o seed. Sem essas variáveis, os previews de branch sobem em demo.
 3. **Deploy.** Com o endereço de produção em mãos, volte em *Supabase › Authentication › URL Configuration*: o *Site URL* passa a ser esse endereço.
 4. **No celular de cada um:** abrir o endereço, entrar com o e-mail e a senha da pessoa e [instalar](#no-celular-como-app). O celular pode guardar a senha, e a sessão fica.
 
 O endereço da família não vai para o README nem para o portfólio: sem convite ninguém entra, mas também não precisa saber onde fica.
+
+### Ligando o bot do Telegram
+
+Uma vez, com a família no ar:
+
+1. **No Telegram, com o [@BotFather](https://t.me/BotFather):** `/newbot` cria o bot e dá o token. Para o grupo da família, `/setprivacy` › o bot › *Disable* — senão, no grupo, o bot só recebe comandos e respostas a ele.
+2. **Um segredo para o webhook:** um texto aleatório só seu, de letras, números, `_` e `-` (por exemplo, a saída de `openssl rand -hex 32`).
+3. **Vercel › o projeto da família › Settings › Environment Variables**, só em *Production* e sem `NEXT_PUBLIC_`: `TELEGRAM_BOT_TOKEN` (o token), `TELEGRAM_WEBHOOK_SECRET` (o segredo) e `SUPABASE_SECRET_KEY` (*Supabase › Project Settings › API Keys*, a *secret*). Depois, um *Redeploy*.
+4. **Avisar o Telegram de onde fica o webhook**, no terminal do seu computador, com o endereço da família, o token e o segredo no lugar dos `<...>`:
+
+   ```bash
+   curl -s "https://api.telegram.org/bot<TOKEN>/setWebhook" -d "url=https://<endereço-da-família>/api/telegram" -d "secret_token=<SEGREDO>" -d 'allowed_updates=["message","callback_query"]'
+   ```
+
+5. **No app, tela *Telegram* › Gerar código**, e mande `/vincular` e o código ao bot. Cada pessoa liga o seu; no grupo, ponha o bot depois.
 
 ## Pondo a demo no ar (Vercel)
 
@@ -238,28 +266,31 @@ O schema vive em `supabase/migrations/` e só muda por migração. Tudo pertence
 - **A função que gera os previstos roda com os privilégios de quem chama** (`security invoker`): o RLS vale lá dentro também, e ela só alcança as contas fixas da família de quem abriu o app.
 - **Privilégios de coluna** impedem mover um lançamento para outra família ou trocar o autor num `UPDATE`.
 - **As tags têm formato garantido pelo banco:** um `check` confere cada tag da lista, numa função do schema `privado`.
+- **O bot do Telegram só alcança o banco pelas funções `bot_*`,** que só a chave secreta executa e que chegam na família pelo vínculo do Telegram. O código de ligar o Telegram, cada um só vê o seu, e quem escolhe o código e a validade é o banco; o app não alcança as prévias nem o rate limit.
 - **Sem login, nada:** o papel `anon` não tem nem permissão de tabela.
 
-Os testes em `tests/banco/` sobem um Postgres em memória ([PGlite](https://pglite.dev)), aplicam as migrações e provam o isolamento com duas famílias e as regras dos convites. Rodam no `npm test`, sem Docker. No CI, as mesmas migrações também sobem num Supabase local (banco, Auth, API e Realtime), seguidas do advisor de segurança, dos testes de contrato do `RepositorioSupabase`, do login por convite de ponta a ponta, do tempo real entre duas pessoas de famílias diferentes, do aceite do total do mês e das contas fixas geradas por duas pessoas ao mesmo tempo (`tests/supabase/`).
+Os testes em `tests/banco/` sobem um Postgres em memória ([PGlite](https://pglite.dev)), aplicam as migrações e provam o isolamento com duas famílias e as regras dos convites. Rodam no `npm test`, sem Docker. No CI, as mesmas migrações também sobem num Supabase local (banco, Auth, API e Realtime), seguidas do advisor de segurança, dos testes de contrato do `RepositorioSupabase`, do login por convite de ponta a ponta, do tempo real entre duas pessoas de famílias diferentes, do aceite do total do mês, das contas fixas geradas por duas pessoas ao mesmo tempo e do bot do Telegram, do código gerado no app ao lançamento chegando pelo tempo real (`tests/supabase/`).
 
 ## Estrutura
 
 ```text
-src/app/          telas (App Router): início, entrar, membros, contas fixas, cartões, orçamento, relatórios e busca; o manifest e os ícones
+src/app/          telas (App Router): início, entrar, membros, contas fixas, cartões, orçamento, relatórios, busca e Telegram; o manifest e os ícones
+src/app/api/telegram  o webhook do bot do Telegram (só no modo família)
 src/app/_inicio/  a tela do dia a dia: o resumo do dia 1, o mês em números, a lista dia a dia, a edição e o campo de lançamento
 src/componentes/  pedaços de tela usados em mais de um lugar
 src/proxy.ts      renova a sessão e manda para o login (modo família)
 src/lib/          regras e configuração, sem tela (modo.ts, resumo.ts, relatorios.ts, fechamento.ts, exportar.ts, busca.ts, tags.ts, cartao.ts, orcamento.ts, seguranca.ts)
 src/lib/dados/    a interface Repositorio, as duas implementações e a família de exemplo da demo
 src/lib/lancamento-rapido/  o parser do campo de lançamento ("50 ifood")
+src/lib/telegram/ o bot: o que fazer com cada mensagem e botão, o que ele escreve, o banco (funções bot_*), a API do Telegram e o webhook
 src/lib/supabase/ os clientes do Supabase: navegador (cookies) e servidor
 scripts/          o seed da família (npm run criar-familia), os prints do README (npm run prints), os ícones (npm run icones) e a trava do build
 supabase/         configuração e migrações do banco (Supabase CLI)
-tests/banco/      testes do schema, do RLS e dos convites num Postgres em memória
+tests/banco/      testes do schema, do RLS, dos convites e do banco do bot num Postgres em memória
 tests/contrato/   a suíte que demo e Supabase precisam passar igual
-tests/supabase/   login por convite, tempo real, o total contra o banco e as contas fixas, no Supabase local do CI
+tests/supabase/   login por convite, tempo real, o total contra o banco, as contas fixas e o bot do Telegram, no Supabase local do CI
 tests/build/      a trava do build, contra builds de mentira
-e2e/              testes de tela no navegador (Playwright): a demo e, em e2e/familia, o modo família antes do login
+e2e/              testes de tela no navegador (Playwright): a demo e, em e2e/familia, o modo família antes do login e o webhook do bot
 public/icones/    os ícones do Android, gerados por npm run icones
 docs/prints/      os prints do README, tirados da demo
 .github/workflows CI: lint, testes, auditoria, build e testes de tela nos dois modos, e o Supabase local
@@ -275,4 +306,5 @@ docs/prints/      os prints do README, tirados da demo
 - **Headers em toda resposta** (`src/lib/seguranca.ts`, aplicados no `next.config.ts`): uma CSP em que o navegador só conversa com o próprio app — e, na família, com o Supabase do projeto, API e tempo real —, sem script de fora; `frame-ancestors 'none'`, para ninguém pôr o app dentro de um iframe; e `Referrer-Policy: same-origin`, para o endereço não vazar para outros sites.
 - **CSP sem nonce, de propósito:** as páginas saem prontas do build (`cacheComponents`), e um nonce obrigaria a montar cada página a cada visita. Por isso o script inline do próprio Next passa com `'unsafe-inline'`. Um teste de tela usa o app de ponta a ponta e falha se a CSP bloquear qualquer coisa — foi ele que achou o teste de `new Function` do Zod, desligado com `jitless`.
 - A versão da família não aparece em busca (`noindex`, no header e na página).
+- **O webhook do Telegram** (`/api/telegram`) fica fora do login, porque quem chama é o Telegram, e barra quem não manda o segredo combinado no header (comparação em tempo constante); o erro no log nunca leva o token, que vai no endereço da API do Telegram. A chave secreta do Supabase só existe no servidor, para o bot, e um teste confere que nem ela nem o token vão parar no que o build gera.
 - **Trava no build** (`scripts/verificar-build.mjs`, no fim do `npm run build` — no CI e na Vercel também): o build da demo falha se o ambiente tiver variável do Supabase, do Telegram ou de LLM, ou se qualquer arquivo gerado tiver URL de projeto Supabase ou chave. Não é cuidado à toa: com a URL e a chave no ambiente, o build da demo as colava em três arquivos que vão para o navegador, mesmo sem nunca chamá-las. No build da família, a trava procura chave secreta no que vai para o navegador. O log diz onde achou, nunca o valor.

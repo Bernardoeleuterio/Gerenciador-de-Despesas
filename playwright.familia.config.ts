@@ -1,4 +1,5 @@
 import { defineConfig, devices } from "@playwright/test";
+import { SEGREDO_DO_WEBHOOK_DE_TESTE } from "./e2e/familia/telegram-de-mentira";
 
 /**
  * Testes de tela do modo família, sem login: o que qualquer um vê antes de
@@ -24,5 +25,12 @@ export default defineConfig({
     command: "npx next start -p 3101",
     url: "http://127.0.0.1:3101/entrar",
     reuseExistingServer: !process.env.CI,
+    // O bot do Telegram ligado, com valores de mentira: os testes do webhook
+    // conferem o segredo do header, e nenhum chega a chamar o Telegram nem o banco
+    env: {
+      TELEGRAM_WEBHOOK_SECRET: SEGREDO_DO_WEBHOOK_DE_TESTE,
+      TELEGRAM_BOT_TOKEN: "0:token-de-mentira",
+      SUPABASE_SECRET_KEY: "chave-de-mentira",
+    },
   },
 });

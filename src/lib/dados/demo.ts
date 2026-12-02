@@ -15,6 +15,7 @@ import {
   type AlteracaoMeta,
   type AlteracaoRecorrencia,
   type Categoria,
+  type CodigoTelegram,
   type Conta,
   type Convite,
   type Familia,
@@ -32,6 +33,7 @@ import {
   type Recorrencia,
   type Regra,
   type Repositorio,
+  type VinculoTelegram,
 } from "./repositorio";
 import {
   conferirDiasDaConta,
@@ -58,6 +60,9 @@ export interface Armazenamento {
   getItem(chave: string): string | null;
   setItem(chave: string, valor: string): void;
 }
+
+/** O código para ligar o Telegram vale dez minutos, como no banco. */
+const VALIDADE_DO_CODIGO_MS = 10 * 60_000;
 
 export const CHAVE_DEMO = "gerenciador-de-despesas:demo";
 
@@ -638,6 +643,24 @@ export class RepositorioDemo implements Repositorio {
       this.estado = antes;
       this.salvar();
     };
+  }
+
+  // Na demo não há bot de verdade: o código sai igual ao da família, mas
+  // ninguém do outro lado o usa, e nenhum Telegram chega a ser ligado.
+  async gerarCodigoTelegram(): Promise<CodigoTelegram> {
+    const [sorteio] = crypto.getRandomValues(new Uint32Array(1));
+    return {
+      codigo: String(sorteio % 1_000_000).padStart(6, "0"),
+      expiraEm: new Date(Date.now() + VALIDADE_DO_CODIGO_MS).toISOString(),
+    };
+  }
+
+  async vinculosTelegram(): Promise<VinculoTelegram[]> {
+    return [];
+  }
+
+  async desvincularTelegram(): Promise<void> {
+    throw new ErroRepositorio("nao_encontrado", "Telegram não encontrado.");
   }
 
   observarLancamentos(aoMudar: () => void): () => void {

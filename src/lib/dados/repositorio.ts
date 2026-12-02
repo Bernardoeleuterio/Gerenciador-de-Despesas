@@ -205,6 +205,22 @@ export interface NovoConvite {
   papel?: Papel;
 }
 
+/** O código que liga o Telegram de alguém ao membro: `/vincular 123456` no bot. */
+export interface CodigoTelegram {
+  /** Seis dígitos. */
+  codigo: string;
+  /** Até quando vale (ISO 8601, com fuso): dez minutos depois de gerado. */
+  expiraEm: string;
+}
+
+/** Um Telegram ligado a um membro da família: o que ele mandar ao bot vira lançamento dele. */
+export interface VinculoTelegram {
+  id: string;
+  membroId: string;
+  /** Como a pessoa aparece no Telegram. */
+  nome: string;
+}
+
 export interface Repositorio {
   familia(): Promise<Familia>;
   /** O membro que está usando o app. */
@@ -283,6 +299,15 @@ export interface Repositorio {
   movimentarMeta(novo: NovoMovimento): Promise<MovimentoDaMeta>;
   /** Desfaz um movimento. */
   excluirMovimento(id: string): Promise<void>;
+  /**
+   * Um código novo para ligar o Telegram de quem usa o app; o anterior deixa
+   * de valer. Vale dez minutos e uma vez só.
+   */
+  gerarCodigoTelegram(): Promise<CodigoTelegram>;
+  /** Os Telegrams ligados aos membros da família, pelo nome. */
+  vinculosTelegram(): Promise<VinculoTelegram[]>;
+  /** Desliga um Telegram: cada um o seu; o admin, qualquer um da família. */
+  desvincularTelegram(id: string): Promise<void>;
   /**
    * Avisa quando os lançamentos da família podem ter mudado em outro lugar (o
    * celular de outra pessoa, outra aba). O aviso não traz o que mudou: quem

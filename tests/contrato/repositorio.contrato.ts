@@ -821,4 +821,27 @@ export function testarContrato(criar: () => Promise<Repositorio>) {
     await expect(repo.alterarMeta(id, { nome: "X" })).rejects.toMatchObject({ codigo: "nao_encontrado" });
     await expect(repo.excluirMeta(id)).rejects.toMatchObject({ codigo: "nao_encontrado" });
   });
+
+  it("gera o código para ligar o Telegram: seis dígitos, que valem dez minutos", async () => {
+    const antes = Date.now();
+    const { codigo, expiraEm } = await repo.gerarCodigoTelegram();
+    expect(codigo).toMatch(/^\d{6}$/);
+    const minutos = (new Date(expiraEm).getTime() - antes) / 60_000;
+    // Dez minutos, com folga para o relógio do banco e o do teste
+    expect(minutos).toBeGreaterThan(9);
+    expect(minutos).toBeLessThan(11);
+    // Gerar de novo dá outro (o anterior deixa de valer)
+    expect((await repo.gerarCodigoTelegram()).codigo).toMatch(/^\d{6}$/);
+  });
+
+  it("uma família recém-criada não tem nenhum Telegram ligado", async () => {
+    expect(await repo.vinculosTelegram()).toEqual([]);
+  });
+
+  it.each([
+    ["que não existe", ALHEIO],
+    ["que nem é um id", "nao-e-um-id"],
+  ])("desligar um Telegram %s dá nao_encontrado", async (_, id) => {
+    await expect(repo.desvincularTelegram(id)).rejects.toMatchObject({ codigo: "nao_encontrado" });
+  });
 }

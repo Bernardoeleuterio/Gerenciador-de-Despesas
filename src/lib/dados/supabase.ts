@@ -16,6 +16,7 @@ import {
   type AlteracaoRecorrencia,
   type Categoria,
   type CodigoErro,
+  type CodigoTelegram,
   type Conta,
   type Convite,
   type Familia,
@@ -33,6 +34,7 @@ import {
   type Recorrencia,
   type Regra,
   type Repositorio,
+  type VinculoTelegram,
 } from "./repositorio";
 import {
   limitesDoMes,
@@ -855,6 +857,44 @@ export class RepositorioSupabase implements Repositorio {
    * chega só com o id, de qualquer família. Serve de aviso mesmo assim, porque
    * o aviso não carrega dado: quem busca de novo só recebe o que o RLS deixa.
    */
+  async gerarCodigoTelegram(): Promise<CodigoTelegram> {
+    const { familia, eu } = await this.contexto();
+    const tabela = () => this.cliente.from("telegram_codigos");
+    // O código e a validade vêm do banco; o app só diz de quem é. Gerar de novo
+    // troca o anterior. O código é único entre as famílias: se o sorteio bater
+    // com o de alguém, sorteia de novo.
+    for (let tentativa = 0; tentativa < 5; tentativa++) {
+      const apagado = await tabela().delete().eq("membro_id", eu.id);
+      if (apagado.error) throw traduzir(apagado.error);
+      const { data, error } = await tabela()
+        .insert({ membro_id: eu.id, familia_id: familia.id })
+        .select("codigo, expira_em")
+        .single();
+      if (!error) {
+        const linha = data as { codigo: string; expira_em: string };
+        return { codigo: linha.codigo, expiraEm: new Date(linha.expira_em).toISOString() };
+      }
+      if (error.code !== "23505") throw traduzir(error);
+    }
+    throw new ErroRepositorio("indisponivel", MENSAGEM.indisponivel);
+  }
+
+  async vinculosTelegram(): Promise<VinculoTelegram[]> {
+    const linhas = await this.listar<{ id: string; membro_id: string; nome: string }>(
+      "telegram_vinculos",
+      "id, membro_id, nome",
+    );
+    return ordenarPor(
+      linhas.map((linha) => ({ id: linha.id, membroId: linha.membro_id, nome: linha.nome })),
+      (vinculo) => vinculo.nome,
+    );
+  }
+
+  async desvincularTelegram(id: string): Promise<void> {
+    // O RLS deixa cada um desligar o seu, e o admin, qualquer um
+    await this.excluir("telegram_vinculos", id, "Telegram não encontrado.");
+  }
+
   observarLancamentos(aoMudar: () => void): () => void {
     let parado = false;
     let canal: RealtimeChannel | null = null;
