@@ -44,3 +44,7 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# claude code — só do dono, fora do Git
+CLAUDE.local.md
+.claude/settings.local.json
