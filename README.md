@@ -5,15 +5,19 @@ App para a família lançar gastos em segundos — digitando `50 ifood` — e ve
 **Demonstração:** <https://gerenciador-de-despesas-demo.vercel.app> — uma família de exemplo, com dados fictícios que ficam só no seu navegador.
 
 <p align="center">
-  <img src="docs/prints/mes.png" width="200" alt="O mês na demo: gasto total, saldo com o previsto e as contas a pagar">
-  <img src="docs/prints/orcamento.png" width="200" alt="O orçamento do mês: a renda com destino e o limite de cada categoria, com a barra e o ritmo">
-  <img src="docs/prints/lista-escuro.png" width="200" alt="A lista do mês dia a dia, no tema escuro, com as parcelas marcadas como 3/10">
-  <img src="docs/prints/cartoes.png" width="200" alt="A fatura do cartão no mês, com o total, o vencimento e as compras do período">
+  <img src="docs/prints/mes.png" width="250" alt="O mês na demo: gasto total, saldo com o previsto e as contas a pagar">
+  <img src="docs/prints/lancamento.png" width="250" alt="O lançamento rápido: 600 geladeira 10x cartão digitado, e a prévia em chips com o valor, as 10 parcelas de R$ 60,00, a categoria Moradia e o cartão">
+  <img src="docs/prints/relatorios.png" width="250" alt="Os relatórios: o gasto do mês contra o mesmo dia do mês anterior e a evolução dos últimos seis meses em colunas">
+</p>
+<p align="center">
+  <img src="docs/prints/orcamento.png" width="250" alt="O orçamento do mês: a renda com destino e o limite de cada categoria, com a barra e o ritmo">
+  <img src="docs/prints/cartoes.png" width="250" alt="A fatura do cartão no mês, com o total, o vencimento e as compras do período">
+  <img src="docs/prints/lista-escuro.png" width="250" alt="A lista do mês dia a dia, no tema escuro, com as parcelas marcadas como 3/10">
 </p>
 
 <p align="center"><sub>Prints da demo, com dados fictícios.</sub></p>
 
-> 🚧 **Em desenvolvimento.** O MVP está pronto e no ar nas duas versões: o lançamento rápido, o mês na tela em tempo real, o login por convite, a demo pública com uma família de exemplo e o app instalável no celular. O controle do mês também: as receitas e o saldo, as contas fixas, o cartão de crédito com as parcelas e o orçamento por categoria, com as metas de economia. A seguir, a análise: gráficos, resumo do mês e busca.
+> 🚧 **Em desenvolvimento.** O MVP está pronto e no ar nas duas versões: o lançamento rápido, o mês na tela em tempo real, o login por convite, a demo pública com uma família de exemplo e o app instalável no celular. O controle do mês também: as receitas e o saldo, as contas fixas, o cartão de crédito com as parcelas e o orçamento por categoria, com as metas de economia. A análise começou pelos relatórios, com os gráficos do mês, a evolução e a visão por semana. A seguir, o resumo do mês, a exportação e a busca.
 
 ## Duas versões do mesmo código
 
@@ -74,7 +78,7 @@ Na tela, o campo fica fixo embaixo e já abre com o foco. Enquanto se digita, a 
 
 ## O mês na tela
 
-A tela inicial mostra o mês: o gasto total em destaque, o saldo, os gastos por categoria e por pessoa, e a lista dia a dia ("Hoje", "Ontem", "Sábado, 21 de novembro"), cada dia com o seu gasto. A receita aparece na lista com `+` e em verde. As setas passam de mês em mês; o mês de hoje é o último, porque gasto não tem data no futuro.
+A tela inicial mostra o mês: o gasto total em destaque, o saldo, os gastos por categoria e por pessoa, e a lista dia a dia ("Hoje", "Ontem", "Sábado, 21 de novembro"), cada dia com o seu gasto. A receita aparece na lista com `+` e em verde. As setas passam de mês em mês; o mês de hoje é o último (as parcelas dos meses que vêm aparecem nos *Cartões* e nos *Relatórios*).
 
 - **O saldo é uma conta de recibo:** entrou, gastou e o que sobrou (ou faltou). É o realizado; o previsto — uma conta fixa ainda não paga, um salário que ainda não caiu — vem embaixo, à parte, com o saldo contando ele. Não é a previsão do mês: o dia a dia não entra. Mês sem nenhuma receita não mostra saldo (seria só o gasto com o sinal trocado): no lugar, a tela ensina a lançar o que entrou.
 
@@ -111,6 +115,19 @@ Na tela *Orçamento*, cada categoria de gasto pode ter um limite por mês. O lim
 - **Renda com destino,** o jeito "envelope": da renda do mês (a que entrou e a que ainda vai entrar), quanto já tem destino — os limites e o que vai para as metas — e quanto ainda não tem. É uma conta de recibo, como o saldo.
 - **Metas de economia:** quanto juntar, quanto guardar por mês e, a cada "Guardar" ou "Tirar", quanto já foi e quanto falta — e em que mês chega lá, no ritmo de agora. A meta que chega lá sai do plano no mês seguinte. O dinheiro continua onde a família guarda: o app só faz a conta.
 - **Nada de total guardado:** o gasto de cada categoria e o guardado em cada meta saem, na hora, dos lançamentos e dos movimentos (`src/lib/orcamento.ts`, uma função pura com teste). No banco, as três tabelas novas seguem as regras de sempre — e a FK do limite leva o tipo da categoria junto: orçamento é só de gasto.
+
+## Relatórios
+
+Na tela *Relatórios*, o mês em gráficos, feitos em HTML e CSS, sem biblioteca de gráficos. Uma cor só, sem bom nem ruim, e todo valor escrito: a barra ilustra, o número diz.
+
+- **Por categoria, em barras deitadas,** da maior para a menor — com muitas categorias, leem melhor que uma pizza.
+- **A comparação com o mês anterior é justa:** no mês que ainda não acabou, os dois lados vão até o mesmo dia — *Até hoje, R$ 161,16 a menos que até o dia 11 de novembro (−4%)* —, senão todo começo de mês pareceria econômico. Em cada categoria, uma marca fina mostra onde o mês anterior estava, na mesma escala.
+- **A evolução de 6 a 12 meses,** em colunas, desde o primeiro mês com lançamento. Tocar numa coluna leva a tela inteira para aquele mês, e "Ver os números" abre a mesma evolução em tabela.
+- **Por semana, de segunda a domingo,** cortadas no começo e no fim do mês, para as semanas somarem o mês. Cada uma se compara com os mesmos dias da semana anterior e, com um toque, abre os gastos dela, dia a dia.
+- **Por pessoa e por conta ou cartão.**
+- **O que tem data depois de hoje** — as parcelas que vêm — conta no gasto do mês, como na tela inicial, mas fica listrado nas barras e fora da comparação. Um mês que ainda não chegou mostra só isso, sem comparar.
+
+**O aceite:** os números dos relatórios são os mesmos da tela do mês, porque os dois saem do `resumo.ts`. Um teste de tela lê o total, as categorias e as pessoas na tela do mês da família de exemplo e confere os mesmos valores nos relatórios, com as semanas somando o mês; os testes do `resumo.ts` sorteiam meses e conferem a mesma soma, centavo por centavo.
 
 ## No celular, como app
 
@@ -209,11 +226,11 @@ Os testes em `tests/banco/` sobem um Postgres em memória ([PGlite](https://pgli
 ## Estrutura
 
 ```text
-src/app/          telas (App Router): início, entrar, membros, contas fixas, cartões e orçamento; o manifest e os ícones
+src/app/          telas (App Router): início, entrar, membros, contas fixas, cartões, orçamento e relatórios; o manifest e os ícones
 src/app/_inicio/  a tela do dia a dia: o mês em números, a lista dia a dia, a edição e o campo de lançamento
 src/componentes/  pedaços de tela usados em mais de um lugar
 src/proxy.ts      renova a sessão e manda para o login (modo família)
-src/lib/          regras e configuração, sem tela (modo.ts, resumo.ts, cartao.ts, orcamento.ts, seguranca.ts)
+src/lib/          regras e configuração, sem tela (modo.ts, resumo.ts, relatorios.ts, cartao.ts, orcamento.ts, seguranca.ts)
 src/lib/dados/    a interface Repositorio, as duas implementações e a família de exemplo da demo
 src/lib/lancamento-rapido/  o parser do campo de lançamento ("50 ifood")
 src/lib/supabase/ os clientes do Supabase: navegador (cookies) e servidor

@@ -68,6 +68,22 @@ try {
   await claro.pagina.screenshot({ path: `${PASTA}mes.png` });
   await claro.contexto.close();
 
+  // O lançamento rápido: enquanto se digita, a prévia em chips
+  const lancamento = await abrir("light");
+  await lancamento.pagina.getByLabel("Novo gasto").fill("600 geladeira 10x cartão");
+  await lancamento.pagina.getByText("10x de R$ 60,00").waitFor();
+  await lancamento.pagina.screenshot({ path: `${PASTA}lancamento.png` });
+  await lancamento.contexto.close();
+
+  // Os relatórios: o gasto contra o mês anterior e a evolução dos meses
+  const relatorios = await abrir("light");
+  await relatorios.pagina.getByRole("link", { name: "Relatórios" }).click();
+  const doMes = relatorios.pagina.getByRole("heading", { level: 2, name: "Dezembro de 2026" });
+  await doMes.waitFor();
+  await doMes.evaluate((elemento) => elemento.scrollIntoView({ block: "start" }));
+  await relatorios.pagina.screenshot({ path: `${PASTA}relatorios.png` });
+  await relatorios.contexto.close();
+
   // O orçamento: a renda com destino e o começo dos limites das categorias
   const orcamento = await abrir("light");
   await orcamento.pagina.getByRole("link", { name: "Orçamento", exact: true }).click();
