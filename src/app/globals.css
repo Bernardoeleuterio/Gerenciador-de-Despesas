@@ -28,3 +28,11 @@ body {
   background: var(--background);
   color: var(--foreground);
 }
+
+/*
+ * Nos gráficos, o que tem data depois de hoje (como as parcelas que vêm):
+ * listras na cor do texto, para a mesma barra valer nas duas cores do tema
+ */
+@utility listrado {
+  background-image: repeating-linear-gradient(135deg, currentColor 0 2px, transparent 2px 5px);
+}

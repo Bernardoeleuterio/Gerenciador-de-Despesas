@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Lancamento } from "@/lib/dados/repositorio";
 import { sorteador } from "@/lib/sorteio";
-import { agruparPorDia, resumir } from "./resumo";
+import { agruparPorDia, agruparPorSemana, gastoPorMes, resumir } from "./resumo";
 
 let sequencia = 0;
 function lancamento(dados: Partial<Lancamento>): Lancamento {
@@ -32,6 +32,7 @@ describe("resumir", () => {
       saldoPrevistoCentavos: 0,
       porCategoria: [],
       porPessoa: [],
+      porConta: [],
     });
   });
 
@@ -177,5 +178,105 @@ describe("os totais fecham entre si, centavo por centavo", () => {
     expect(somar(resumo.porPessoa.map((p) => p.totalCentavos))).toBe(resumo.despesasCentavos);
     // Nenhum lançamento some nem se repete na lista por dia
     expect(dias.flatMap((dia) => dia.lancamentos.map((l) => l.id)).sort()).toEqual(mes.map((l) => l.id).sort());
+  });
+});
+
+describe("por conta, por mês e por semana", () => {
+  it("o gasto por conta ou cartão, da maior para a menor; sem conta também conta", () => {
+    const resumo = resumir([
+      lancamento({ contaId: "pix", valorCentavos: 3_000 }),
+      lancamento({ contaId: "cartao", valorCentavos: 8_000 }),
+      lancamento({ contaId: null, valorCentavos: 1_000 }),
+      lancamento({ contaId: "pix", valorCentavos: 2_000 }),
+      lancamento({ contaId: "cartao", tipo: "receita", valorCentavos: 9_000 }),
+      lancamento({ contaId: "pix", status: "previsto", valorCentavos: 9_000 }),
+    ]);
+    expect(resumo.porConta).toEqual([
+      { contaId: "cartao", totalCentavos: 8_000 },
+      { contaId: "pix", totalCentavos: 5_000 },
+      { contaId: null, totalCentavos: 1_000 },
+    ]);
+  });
+
+  it("o gasto de cada mês, na ordem pedida, é o do resumir() do mês; mês sem nada dá zero", () => {
+    const lancamentos = [
+      lancamento({ data: "2026-10-05", valorCentavos: 1_000 }),
+      lancamento({ data: "2026-11-05", valorCentavos: 2_000 }),
+      lancamento({ data: "2026-11-30", valorCentavos: 3_000 }),
+      lancamento({ data: "2026-11-30", tipo: "receita", valorCentavos: 9_000 }),
+    ];
+    expect(gastoPorMes(lancamentos, ["2026-09", "2026-10", "2026-11"])).toEqual([
+      { mes: "2026-09", despesasCentavos: 0 },
+      { mes: "2026-10", despesasCentavos: 1_000 },
+      { mes: "2026-11", despesasCentavos: 5_000 },
+    ]);
+  });
+
+  it("as semanas vão de segunda a domingo, cortadas no começo e no fim do mês", () => {
+    // Dezembro de 2026 começa numa terça e acaba numa quinta
+    const semanas = agruparPorSemana([], "2026-12", "2027-01-15");
+    expect(semanas.map((semana) => [semana.inicio, semana.fim])).toEqual([
+      ["2026-12-01", "2026-12-06"],
+      ["2026-12-07", "2026-12-13"],
+      ["2026-12-14", "2026-12-20"],
+      ["2026-12-21", "2026-12-27"],
+      ["2026-12-28", "2026-12-31"],
+    ]);
+    // Fevereiro de 2027 começa numa segunda: quatro semanas inteiras
+    expect(agruparPorSemana([], "2027-02", "2027-03-01").map((semana) => semana.inicio)).toEqual([
+      "2027-02-01",
+      "2027-02-08",
+      "2027-02-15",
+      "2027-02-22",
+    ]);
+    // Novembro de 2026 acaba numa segunda: a última semana tem um dia só
+    expect(agruparPorSemana([], "2026-11", "2026-12-15").at(-1)).toMatchObject({ inicio: "2026-11-30", fim: "2026-11-30" });
+  });
+
+  it("cada semana se compara com os mesmos dias uma semana antes; a de hoje, só até hoje; a que não começou, não", () => {
+    const lancamentos = [
+      lancamento({ data: "2026-11-24", valorCentavos: 1_000 }), // terça antes do mês: compara com a 1ª semana
+      lancamento({ data: "2026-11-30", valorCentavos: 9_999 }), // segunda: fora dos mesmos dias da 1ª semana
+      lancamento({ data: "2026-12-01", valorCentavos: 2_000 }),
+      lancamento({ data: "2026-12-06", valorCentavos: 500 }),
+      lancamento({ data: "2026-12-07", valorCentavos: 4_000 }),
+      lancamento({ data: "2026-12-10", valorCentavos: 700 }), // depois de hoje: está na semana, não na comparação
+      lancamento({ data: "2026-12-23", valorCentavos: 6_000 }), // uma parcela que já está lá
+      lancamento({ data: "2026-12-02", tipo: "receita", valorCentavos: 50_000 }),
+      lancamento({ data: "2026-12-03", status: "previsto", valorCentavos: 50_000 }),
+    ];
+    const [primeira, segunda, terceira, quarta] = agruparPorSemana(lancamentos, "2026-12", "2026-12-08");
+    expect(primeira).toMatchObject({
+      despesasCentavos: 2_500,
+      comparacao: { ate: "2026-12-06", estaCentavos: 2_500, anteriorCentavos: 1_000 },
+    });
+    expect(segunda).toMatchObject({
+      despesasCentavos: 4_700,
+      comparacao: { ate: "2026-12-08", estaCentavos: 4_000, anteriorCentavos: 9_999 + 2_000 },
+    });
+    expect(terceira.comparacao).toBeNull();
+    expect(quarta).toMatchObject({ despesasCentavos: 6_000, comparacao: null });
+    // Os dias da semana só com gasto, do mais recente para o mais antigo
+    expect(primeira.dias.map((dia) => dia.data)).toEqual(["2026-12-06", "2026-12-01"]);
+  });
+
+  it("as semanas somam o gasto do mês, sorteando meses inteiros", () => {
+    const sorteio = sorteador(31);
+    for (let vez = 0; vez < 50; vez++) {
+      const mes = `202${sorteio.inteiro(5, 8)}-${String(sorteio.inteiro(1, 12)).padStart(2, "0")}`;
+      const lancamentos = Array.from({ length: sorteio.inteiro(0, 60) }, () =>
+        lancamento({
+          data: `${mes}-${String(sorteio.inteiro(1, 28)).padStart(2, "0")}`,
+          valorCentavos: sorteio.inteiro(1, 500_000),
+          tipo: sorteio.chance(0.2) ? "receita" : "despesa",
+          status: sorteio.chance(0.1) ? "previsto" : "pago",
+        }),
+      );
+      const semanas = agruparPorSemana(lancamentos, mes, `${mes}-15`);
+      const soma = semanas.reduce((total, semana) => total + semana.despesasCentavos, 0);
+      expect(soma, mes).toBe(resumir(lancamentos).despesasCentavos);
+      const dosDias = semanas.flatMap((semana) => semana.dias).reduce((total, dia) => total + dia.despesasCentavos, 0);
+      expect(dosDias, mes).toBe(soma);
+    }
   });
 });

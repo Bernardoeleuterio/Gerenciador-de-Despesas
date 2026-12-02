@@ -686,6 +686,9 @@ export function TelaInicial() {
         </div>
         {/* Numa linha só dela: cabe no celular estreito e ainda tem lugar para as telas que vêm */}
         <nav className="-mx-3 flex flex-wrap items-center gap-1" aria-label="Menu">
+          <Link href="/relatorios" className={botaoDiscreto}>
+            Relatórios
+          </Link>
           <Link href="/orcamento" className={botaoDiscreto}>
             Orçamento
           </Link>
