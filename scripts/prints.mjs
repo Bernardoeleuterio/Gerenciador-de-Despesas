@@ -77,7 +77,7 @@ try {
 
   // Os relatórios: o gasto contra o mês anterior e a evolução dos meses
   const relatorios = await abrir("light");
-  await relatorios.pagina.getByRole("link", { name: "Relatórios" }).click();
+  await relatorios.pagina.getByRole("link", { name: "Relatórios", exact: true }).click();
   const doMes = relatorios.pagina.getByRole("heading", { level: 2, name: "Dezembro de 2026" });
   await doMes.waitFor();
   await doMes.evaluate((elemento) => elemento.scrollIntoView({ block: "start" }));

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Lancamento } from "@/lib/dados/repositorio";
 import { sorteador } from "@/lib/sorteio";
-import { escalaDoEixo, mesesDaEvolucao, periodoDoRelatorio, rotuloDaMarca } from "./relatorios";
+import { escalaDoEixo, fraseDaVariacao, mesesDaEvolucao, periodoDoRelatorio, rotuloDaMarca } from "./relatorios";
 
 function noDia(data: string): Lancamento {
   return {
@@ -117,5 +117,27 @@ describe("a escala do eixo", () => {
       "10 mil",
       "12,5 mil",
     ]);
+  });
+});
+
+describe("a frase da variação", () => {
+  /** Sem o espaço que não quebra do R$, para comparar com texto digitado. */
+  const frase = (...args: Parameters<typeof fraseDaVariacao>) => fraseDaVariacao(...args).replace(/\u00a0/g, " ");
+
+  it("a diferença em reais e em porcentagem, para mais e para menos", () => {
+    expect(frase(10000, 8000, "em outubro")).toBe("R$ 20,00 a mais que em outubro (+25%).");
+    expect(frase(6000, 8000, "em outubro")).toBe("R$ 20,00 a menos que em outubro (−25%).");
+  });
+
+  it("igual, ou sem nada antes (sem porcentagem)", () => {
+    expect(frase(8000, 8000, "em outubro")).toBe("O mesmo que em outubro.");
+    expect(frase(10000, 0, "em outubro")).toBe("R$ 100,00 a mais que em outubro.");
+  });
+
+  it("no mês que não acabou, até hoje", () => {
+    expect(frase(10000, 8000, "até o dia 16 de novembro", true)).toBe(
+      "Até hoje, R$ 20,00 a mais que até o dia 16 de novembro (+25%).",
+    );
+    expect(frase(8000, 8000, "até o dia 16 de novembro", true)).toBe("Até hoje, o mesmo que até o dia 16 de novembro.");
   });
 });

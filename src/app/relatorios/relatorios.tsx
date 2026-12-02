@@ -1,7 +1,9 @@
 "use client";
 
+import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { AvisoSemFamilia } from "@/componentes/aviso-sem-familia";
+import { baixarArquivo } from "@/componentes/baixar";
 import { mensagemDoErro, semFamilia } from "@/componentes/erros";
 import { botaoDiscreto } from "@/componentes/estilos";
 import { SetaDoMes } from "@/componentes/seta-do-mes";
@@ -13,10 +15,11 @@ import {
   type Lancamento,
   type Membro,
 } from "@/lib/dados";
+import { TODO_O_PERIODO, lancamentosEmCsv, nomeDoCsv } from "@/lib/exportar";
 import { comMaiuscula, formatarReais, nomeDoMes } from "@/lib/formato";
 import { hojeEmSaoPaulo } from "@/lib/lancamento-rapido";
 import { diasNoMes, mesAnterior, mesDe, mesSeguinte } from "@/lib/meses";
-import { mesesDaEvolucao, periodoDoRelatorio } from "@/lib/relatorios";
+import { fraseDaVariacao, mesesDaEvolucao, periodoDoRelatorio } from "@/lib/relatorios";
 import { agruparPorSemana, gastoPorMes, resumir } from "@/lib/resumo";
 import { AmostraListrada, BarrasDoRelatorio, type LinhaDoRelatorio } from "./barras-do-relatorio";
 import { GraficoDaEvolucao, TabelaDaEvolucao } from "./grafico-da-evolucao";
@@ -45,10 +48,18 @@ async function lancamentosDoRelatorio(mes: string, hoje: string): Promise<Lancam
   return (await obterRepositorio()).lancamentosEntre(periodo.buscarDe, periodo.buscarAte);
 }
 
-async function buscarDados(): Promise<Dados> {
+/**
+ * O mês pedido no endereço — `/relatorios?mes=2026-11`, que é para onde o
+ * resumo do dia 1 leva. Sem pedido (ou com um mês que não existe), o de hoje.
+ */
+function mesValido(pedido: string | null): string | null {
+  return pedido !== null && /^\d{4}-(0[1-9]|1[0-2])$/.test(pedido) ? pedido : null;
+}
+
+async function buscarDados(pedido: string | null): Promise<Dados> {
   const repo = await obterRepositorio();
   const hoje = hojeEmSaoPaulo();
-  const mes = mesDe(hoje);
+  const mes = pedido ?? mesDe(hoje);
   const [familia, categorias, membros, contas, lancamentos] = await Promise.all([
     repo.familia(),
     repo.categorias(),
@@ -79,17 +90,24 @@ export function TelaDosRelatorios() {
   const [estado, setEstado] = useState<Estado>({ tipo: "carregando" });
   const [buscando, setBuscando] = useState(false);
   const [falhaAoBuscar, setFalhaAoBuscar] = useState<string | null>(null);
+  const [baixando, setBaixando] = useState(false);
+  const [falhaAoBaixar, setFalhaAoBaixar] = useState<string | null>(null);
+  // O mês pedido vale ao abrir, e só: depois ele sai do endereço
+  const parametros = useSearchParams();
+  const [pedido] = useState(() => mesValido(parametros.get("mes")));
 
   useEffect(() => {
     let ativo = true;
-    buscarDados().then(
+    // O pedido vale uma vez: sai do endereço, e recarregar volta ao mês de hoje
+    if (pedido !== null) window.history.replaceState(null, "", window.location.pathname);
+    buscarDados(pedido).then(
       (dados) => ativo && setEstado({ tipo: "pronto", dados }),
       (erro: unknown) => ativo && setEstado(estadoDoErro(erro)),
     );
     return () => {
       ativo = false;
     };
-  }, []);
+  }, [pedido]);
 
   if (estado.tipo === "carregando") return <p className="text-sm text-zinc-500">Carregando…</p>;
   if (estado.tipo === "sem-familia") return <AvisoSemFamilia />;
@@ -102,7 +120,7 @@ export function TelaDosRelatorios() {
           className={`${botaoDiscreto} w-fit`}
           onClick={() => {
             setEstado({ tipo: "carregando" });
-            buscarDados().then(
+            buscarDados(null).then(
               (dados) => setEstado({ tipo: "pronto", dados }),
               (erro: unknown) => setEstado(estadoDoErro(erro)),
             );
@@ -129,6 +147,25 @@ export function TelaDosRelatorios() {
       setFalhaAoBuscar(mensagemDoErro(erro));
     } finally {
       setBuscando(false);
+    }
+  }
+
+  /** O mês em CSV: o que já está na tela, sem buscar nada. */
+  function baixarOMes(doMes: Lancamento[]) {
+    baixarArquivo(nomeDoCsv({ mes }), lancamentosEmCsv(doMes, dados));
+  }
+
+  /** Tudo em CSV: busca todos os lançamentos da família. */
+  async function baixarTudo() {
+    setBaixando(true);
+    setFalhaAoBaixar(null);
+    try {
+      const todos = await (await obterRepositorio()).lancamentosEntre(TODO_O_PERIODO.de, TODO_O_PERIODO.ate);
+      baixarArquivo(nomeDoCsv({ tudoAte: hoje }), lancamentosEmCsv(todos, dados));
+    } catch (erro) {
+      setFalhaAoBaixar(mensagemDoErro(erro));
+    } finally {
+      setBaixando(false);
     }
   }
 
@@ -245,7 +282,7 @@ export function TelaDosRelatorios() {
             {futuro
               ? `${comMaiuscula(soOMes(mes))} ainda não chegou.`
               : comparaComOAnterior
-                ? fraseDoMes(agora.despesasCentavos, antes.despesasCentavos, contra, parcial)
+                ? fraseDaVariacao(agora.despesasCentavos, antes.despesasCentavos, contra, parcial)
                 : `Sem lançamentos em ${soOMes(anterior)} para comparar.`}
           </p>
           {depoisDeHoje.despesasCentavos > 0 && (
@@ -297,16 +334,32 @@ export function TelaDosRelatorios() {
             <BarrasDoRelatorio id="relatorio-por-conta" titulo="Por conta ou cartão" linhas={porConta} total={total} />
           </>
         )}
+
+        <section aria-labelledby="exportar" className="flex flex-col gap-2">
+          <h3 id="exportar" className="text-sm font-medium text-zinc-500">
+            Exportar
+          </h3>
+          <p className="text-sm text-zinc-600 dark:text-zinc-400">
+            Os lançamentos em CSV, para abrir no Excel ou no Google Planilhas — gastos e receitas, também os
+            previstos.
+          </p>
+          <div className="-ml-3 flex flex-wrap gap-1">
+            {doMes.length > 0 && (
+              <button type="button" className={botaoDiscreto} onClick={() => baixarOMes(doMes)}>
+                Baixar {soOMes(mes)}
+              </button>
+            )}
+            <button type="button" className={botaoDiscreto} disabled={baixando} onClick={() => void baixarTudo()}>
+              {baixando ? "Baixando…" : "Baixar tudo"}
+            </button>
+          </div>
+          {falhaAoBaixar && (
+            <p role="alert" className="text-sm text-red-700 dark:text-red-400">
+              {falhaAoBaixar}
+            </p>
+          )}
+        </section>
       </div>
     </div>
   );
-}
-
-/** O mês contra o anterior: "R$ 748,27 a mais que em outubro (+11%)."; no mês que não acabou, "Até hoje, …". */
-function fraseDoMes(agora: number, antes: number, contra: string, parcial: boolean): string {
-  const comeco = parcial ? "Até hoje, " : "";
-  const diferenca = agora - antes;
-  if (diferenca === 0) return `${comeco}${parcial ? "o" : "O"} mesmo que ${contra}.`;
-  const porcentagem = antes > 0 ? ` (${diferenca > 0 ? "+" : "−"}${Math.round((Math.abs(diferenca) / antes) * 100)}%)` : "";
-  return `${comeco}${formatarReais(Math.abs(diferenca))} a ${diferenca > 0 ? "mais" : "menos"} que ${contra}${porcentagem}.`;
 }

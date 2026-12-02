@@ -16,7 +16,7 @@ function itemDa(lista: Locator, nome: string) {
 }
 
 async function abrirRelatorios(page: Page) {
-  await page.getByRole("link", { name: "Relatórios" }).click();
+  await page.getByRole("link", { name: "Relatórios", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Relatórios" })).toBeVisible();
 }
 

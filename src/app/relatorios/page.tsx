@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Suspense } from "react";
 import { SeloDoModo } from "@/componentes/selo-do-modo";
 import { TelaDosRelatorios } from "./relatorios";
 
@@ -13,7 +14,10 @@ export default function PaginaDosRelatorios() {
       </Link>
       <SeloDoModo />
       <h1 className="text-3xl font-semibold tracking-tight">Relatórios</h1>
-      <TelaDosRelatorios />
+      {/* A tela lê o mês pedido no endereço (?mes=): o resto da página sai pronto do build */}
+      <Suspense fallback={<p className="text-sm text-zinc-500">Carregando…</p>}>
+        <TelaDosRelatorios />
+      </Suspense>
     </main>
   );
 }

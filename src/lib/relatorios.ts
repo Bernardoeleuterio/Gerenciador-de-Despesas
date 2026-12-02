@@ -1,4 +1,5 @@
 import type { Lancamento } from "@/lib/dados/repositorio";
+import { formatarReais } from "@/lib/formato";
 import { diasNoMes, mesAnterior, mesDe, mesSeguinte } from "@/lib/meses";
 
 // O que a tela dos relatórios precisa além das contas (que vêm do resumo.ts):
@@ -92,4 +93,17 @@ export function rotuloDaMarca(centavos: number, tetoCentavos: number): string {
   const reais = centavos / 100;
   if (tetoCentavos < 1_000_000) return INTEIRO.format(reais);
   return reais === 0 ? "0" : `${MIL.format(reais / 1000)} mil`;
+}
+
+/**
+ * Um mês contra o anterior: "R$ 748,27 a mais que em outubro (+11%)." — e,
+ * no mês que não acabou (`parcial`), "Até hoje, …". `contra` é o com quê:
+ * "em outubro", "até o dia 16 de novembro". Sem nada antes, sem porcentagem.
+ */
+export function fraseDaVariacao(agora: number, antes: number, contra: string, parcial = false): string {
+  const comeco = parcial ? "Até hoje, " : "";
+  const diferenca = agora - antes;
+  if (diferenca === 0) return `${comeco}${parcial ? "o" : "O"} mesmo que ${contra}.`;
+  const porcentagem = antes > 0 ? ` (${diferenca > 0 ? "+" : "−"}${Math.round((Math.abs(diferenca) / antes) * 100)}%)` : "";
+  return `${comeco}${formatarReais(Math.abs(diferenca))} a ${diferenca > 0 ? "mais" : "menos"} que ${contra}${porcentagem}.`;
 }

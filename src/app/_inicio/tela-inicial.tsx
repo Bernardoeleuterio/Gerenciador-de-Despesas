@@ -26,6 +26,7 @@ import {
   type TipoLancamento,
 } from "@/lib/dados";
 import { dividirEmParcelas } from "@/lib/cartao";
+import { eTempoDoResumo, fecharOMes, periodoDoFechamento, type Fechamento } from "@/lib/fechamento";
 import { comMaiuscula, formatarReais, nomeDoMes } from "@/lib/formato";
 import { hojeEmSaoPaulo } from "@/lib/lancamento-rapido";
 import { mesAnterior, mesDe, mesSeguinte } from "@/lib/meses";
@@ -34,6 +35,7 @@ import { alertaDoOrcamento, limitesNoMes } from "@/lib/orcamento";
 import { ContasDoMes } from "./contas-do-mes";
 import { Doca } from "./doca";
 import { EditarLancamento } from "./editar-lancamento";
+import { FechamentoDoMes, guardarResumoFechado, resumoFechado } from "./fechamento-do-mes";
 import { colocarNaLista, comoEra } from "./lista";
 import { ListaDoMes } from "./lista-do-mes";
 import { OrcamentoDoMes } from "./orcamento-do-mes";
@@ -59,6 +61,8 @@ interface Dados {
   lancamentos: Lancamento[];
   /** Buscando os lançamentos do mês: enquanto isso, a tela mostra os de antes, apagados. */
   buscando: boolean;
+  /** O resumo do mês que fechou, nos primeiros dias do mês novo; nulo fora deles, ou se alguém fechou aqui. */
+  fechamento: Fechamento | null;
 }
 
 type Estado =
@@ -169,22 +173,40 @@ async function gerarPrevistos(): Promise<void> {
   }
 }
 
+/**
+ * Os lançamentos do resumo do dia 1 — o mês que fechou e o anterior a ele —,
+ * se ainda é tempo dele e ninguém o fechou neste aparelho. Sem rede, a tela
+ * abre sem o resumo.
+ */
+async function lancamentosDoFechamento(hoje: string): Promise<Lancamento[] | null> {
+  const mes = mesDe(hoje);
+  if (!eTempoDoResumo(hoje) || resumoFechado(mesAnterior(mes))) return null;
+  try {
+    const { de, ate } = periodoDoFechamento(mes);
+    return await (await obterRepositorio()).lancamentosEntre(de, ate);
+  } catch {
+    return null;
+  }
+}
+
 async function carregar(): Promise<Dados> {
   const repo = await obterRepositorio();
   const hoje = hojeEmSaoPaulo();
   const mes = mesDe(hoje);
   await gerarPrevistos();
-  const [familia, eu, membros, categorias, contas, regras, orcamentos, recorrencias, lancamentos] = await Promise.all([
-    repo.familia(),
-    repo.euMesmo(),
-    repo.membros(),
-    repo.categorias(),
-    repo.contas(),
-    repo.regras(),
-    repo.orcamentos(),
-    repo.recorrencias(),
-    repo.lancamentosDoMes(mes),
-  ]);
+  const [familia, eu, membros, categorias, contas, regras, orcamentos, recorrencias, lancamentos, doFechamento] =
+    await Promise.all([
+      repo.familia(),
+      repo.euMesmo(),
+      repo.membros(),
+      repo.categorias(),
+      repo.contas(),
+      repo.regras(),
+      repo.orcamentos(),
+      repo.recorrencias(),
+      repo.lancamentosDoMes(mes),
+      lancamentosDoFechamento(hoje),
+    ]);
   const ultima = lerUltimaConta();
   return {
     hoje,
@@ -200,6 +222,7 @@ async function carregar(): Promise<Dados> {
     mes,
     lancamentos,
     buscando: false,
+    fechamento: doFechamento ? fecharOMes(doFechamento, recorrencias, mes) : null,
   };
 }
 
@@ -298,6 +321,15 @@ export function TelaInicial() {
       .catch(() => {
         mudarDados((atual) => (atual.mes === mes ? { ...atual, mes: dados.mes, buscando: false } : atual));
       });
+    // No mês novo, o resumo do que fechou aparece sozinho — também com o app aberto
+    if (virouOMes) {
+      lancamentosDoFechamento(hoje).then((doFechamento) =>
+        mudarDados((atual) => ({
+          ...atual,
+          fechamento: doFechamento ? fecharOMes(doFechamento, atual.recorrencias, mesDe(hoje)) : null,
+        })),
+      );
+    }
   });
 
   const pronto = estado.tipo === "pronto";
@@ -639,6 +671,15 @@ export function TelaInicial() {
     }
   }, []);
 
+  /** Fechar o resumo do dia 1: neste aparelho, ele não volta. */
+  const fecharResumo = useCallback(
+    (mes: string) => {
+      guardarResumoFechado(mes);
+      mudarDados((dados) => ({ ...dados, fechamento: null }));
+    },
+    [mudarDados],
+  );
+
   const sumirAviso = useCallback(() => {
     setAviso(null);
     setRecente(null);
@@ -669,6 +710,11 @@ export function TelaInicial() {
   const mesDeHoje = mesDe(dados.hoje);
   const noMesDeHoje = dados.mes === mesDeHoje;
   const previstos = dados.lancamentos.filter((lancamento) => lancamento.status === "previsto");
+  // Só no mês de hoje, e só nos primeiros dias: no dia 8, sai sozinho
+  const fechamento =
+    noMesDeHoje && eTempoDoResumo(dados.hoje) && dados.fechamento?.mes === mesAnterior(mesDeHoje)
+      ? dados.fechamento
+      : null;
 
   return (
     <>
@@ -735,6 +781,13 @@ export function TelaInicial() {
             dados.buscando ? "opacity-40" : ""
           }`}
         >
+          {fechamento && (
+            <FechamentoDoMes
+              fechamento={fechamento}
+              categorias={dados.categorias}
+              onFechar={() => fecharResumo(fechamento.mes)}
+            />
+          )}
           <ResumoDoMes
             lancamentos={dados.lancamentos}
             categorias={dados.categorias}
