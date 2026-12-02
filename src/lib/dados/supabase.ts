@@ -6,11 +6,13 @@ import {
 import { somarDias } from "@/lib/lancamento-rapido/datas";
 import {
   ErroRepositorio,
+  ordenarOrcamentos,
   ordenarPor,
   ordenarRecorrencias,
   type AlteracaoConta,
   type AlteracaoDasParcelas,
   type AlteracaoLancamento,
+  type AlteracaoMeta,
   type AlteracaoRecorrencia,
   type Categoria,
   type CodigoErro,
@@ -19,10 +21,15 @@ import {
   type Familia,
   type Lancamento,
   type Membro,
+  type Meta,
+  type MovimentoDaMeta,
   type NovaConta,
+  type NovaMeta,
   type NovaRecorrencia,
   type NovoConvite,
   type NovoLancamento,
+  type NovoMovimento,
+  type Orcamento,
   type Recorrencia,
   type Regra,
   type Repositorio,
@@ -32,11 +39,15 @@ import {
   validarAlteracaoConta,
   validarAlteracaoDasParcelas,
   validarAlteracaoLancamento,
+  validarAlteracaoMeta,
   validarAlteracaoRecorrencia,
   validarNovaConta,
+  validarNovaMeta,
   validarNovaRecorrencia,
   validarNovoConvite,
   validarNovoLancamento,
+  validarNovoMovimento,
+  validarOrcamento,
   validarParcelas,
   validarPeriodo,
   validarRegra,
@@ -145,6 +156,64 @@ function paraRecorrencia(linha: LinhaRecorrencia): Recorrencia {
     contaId: linha.conta_id,
     pagoPor: linha.pago_por,
   };
+}
+
+interface LinhaOrcamento {
+  id: string;
+  categoria_id: string;
+  mes: string;
+  limite_centavos: number | null;
+}
+
+const COLUNAS_ORCAMENTO = "id, categoria_id, mes, limite_centavos";
+
+function paraOrcamento(linha: LinhaOrcamento): Orcamento {
+  return {
+    id: linha.id,
+    categoriaId: linha.categoria_id,
+    // O banco guarda o primeiro dia do mês; a tela fala do mês
+    mes: linha.mes.slice(0, 7),
+    limiteCentavos: linha.limite_centavos === null ? null : Number(linha.limite_centavos),
+  };
+}
+
+interface LinhaMeta {
+  id: string;
+  nome: string;
+  alvo_centavos: number;
+  por_mes_centavos: number;
+  desde: string;
+}
+
+const COLUNAS_META = "id, nome, alvo_centavos, por_mes_centavos, desde";
+
+const COLUNA_META: Record<keyof AlteracaoMeta, keyof LinhaMeta> = {
+  nome: "nome",
+  alvoCentavos: "alvo_centavos",
+  porMesCentavos: "por_mes_centavos",
+};
+
+function paraMeta(linha: LinhaMeta): Meta {
+  return {
+    id: linha.id,
+    nome: linha.nome,
+    alvoCentavos: Number(linha.alvo_centavos),
+    porMesCentavos: Number(linha.por_mes_centavos),
+    desde: linha.desde.slice(0, 7),
+  };
+}
+
+interface LinhaMovimento {
+  id: string;
+  meta_id: string;
+  data: string;
+  valor_centavos: number;
+}
+
+const COLUNAS_MOVIMENTO = "id, meta_id, data, valor_centavos";
+
+function paraMovimento(linha: LinhaMovimento): MovimentoDaMeta {
+  return { id: linha.id, metaId: linha.meta_id, data: linha.data, valorCentavos: Number(linha.valor_centavos) };
 }
 
 /** O `max_rows` do PostgREST: mais que isso numa consulta, só em páginas. */
@@ -650,6 +719,131 @@ export class RepositorioSupabase implements Repositorio {
     return Number(data);
   }
 
+  async orcamentos(): Promise<Orcamento[]> {
+    const linhas = await this.listar<LinhaOrcamento>("orcamentos", COLUNAS_ORCAMENTO);
+    return ordenarOrcamentos(linhas.map(paraOrcamento));
+  }
+
+  async definirOrcamento(categoriaId: string, mes: string, limiteCentavos: number | null): Promise<Orcamento> {
+    const dados = validarOrcamento(categoriaId, mes, limiteCentavos);
+    const { familia } = await this.contexto();
+    const tabela = () => this.cliente.from("orcamentos");
+    const primeiroDia = `${dados.mes}-01`;
+
+    // Já existe no mês? Troca o limite. Senão, cria. (Duas pessoas criando ao
+    // mesmo tempo: a segunda esbarra no unique e cai na troca.) A categoria de
+    // outra família, ou de receita, o banco recusa pela FK composta.
+    for (let tentativa = 0; tentativa < 2; tentativa++) {
+      const trocado = await tabela()
+        .update({ limite_centavos: dados.limiteCentavos })
+        .eq("familia_id", familia.id)
+        .eq("categoria_id", dados.categoriaId)
+        .eq("mes", primeiroDia)
+        .select(COLUNAS_ORCAMENTO);
+      if (trocado.error) throw traduzir(trocado.error);
+      if (trocado.data.length > 0) return paraOrcamento(trocado.data[0] as LinhaOrcamento);
+
+      const criado = await tabela()
+        .insert({
+          familia_id: familia.id,
+          categoria_id: dados.categoriaId,
+          mes: primeiroDia,
+          limite_centavos: dados.limiteCentavos,
+        })
+        .select(COLUNAS_ORCAMENTO)
+        .single();
+      if (!criado.error) return paraOrcamento(criado.data as LinhaOrcamento);
+      if (criado.error.code !== "23505") throw traduzir(criado.error);
+    }
+    throw new ErroRepositorio("indisponivel", MENSAGEM.indisponivel);
+  }
+
+  async excluirOrcamento(id: string): Promise<void> {
+    await this.excluir("orcamentos", id, "Limite não encontrado.");
+  }
+
+  async metas(): Promise<Meta[]> {
+    const linhas = await this.listar<LinhaMeta>("metas", COLUNAS_META);
+    return ordenarPor(linhas.map(paraMeta), (meta) => meta.nome);
+  }
+
+  async criarMeta(nova: NovaMeta): Promise<Meta> {
+    const dados = validarNovaMeta(nova);
+    const { familia } = await this.contexto();
+    const { data, error } = await this.cliente
+      .from("metas")
+      .insert({
+        familia_id: familia.id,
+        nome: dados.nome,
+        alvo_centavos: dados.alvoCentavos,
+        por_mes_centavos: dados.porMesCentavos,
+        // Sem o "desde", o banco usa o mês de hoje em São Paulo
+        ...(dados.desde ? { desde: `${dados.desde}-01` } : {}),
+      })
+      .select(COLUNAS_META)
+      .single();
+    if (error?.code === "23505") {
+      throw new ErroRepositorio("invalido", "Já existe uma meta com esse nome.", { cause: error });
+    }
+    if (error) throw traduzir(error);
+    return paraMeta(data as LinhaMeta);
+  }
+
+  async alterarMeta(id: string, mudancas: AlteracaoMeta): Promise<Meta> {
+    const dados = validarAlteracaoMeta(mudancas);
+    if (!FORMA_DE_UUID.test(id)) throw naoEncontrado("Meta não encontrada.");
+    const colunas = Object.fromEntries(
+      Object.entries(dados)
+        .filter(([, valor]) => valor !== undefined)
+        .map(([campo, valor]) => [COLUNA_META[campo as keyof AlteracaoMeta], valor]),
+    );
+    const { familia } = await this.contexto();
+    const tabela = this.cliente.from("metas");
+    const consulta =
+      Object.keys(colunas).length === 0 ? tabela.select(COLUNAS_META) : tabela.update(colunas).select(COLUNAS_META);
+    const { data, error } = await consulta.eq("id", id).eq("familia_id", familia.id).maybeSingle();
+    if (error?.code === "23505") {
+      throw new ErroRepositorio("invalido", "Já existe uma meta com esse nome.", { cause: error });
+    }
+    if (error) throw traduzir(error);
+    if (!data) throw naoEncontrado("Meta não encontrada.");
+    return paraMeta(data as LinhaMeta);
+  }
+
+  async excluirMeta(id: string): Promise<void> {
+    // O que foi guardado nela sai junto: "on delete cascade" no banco
+    await this.excluir("metas", id, "Meta não encontrada.");
+  }
+
+  async movimentosDasMetas(): Promise<MovimentoDaMeta[]> {
+    const { familia } = await this.contexto();
+    const { data, error } = await this.cliente
+      .from("movimentos_das_metas")
+      .select(COLUNAS_MOVIMENTO)
+      .eq("familia_id", familia.id)
+      .order("data", { ascending: false })
+      .order("criado_em", { ascending: false })
+      .order("id");
+    if (error) throw traduzir(error);
+    return (data as LinhaMovimento[]).map(paraMovimento);
+  }
+
+  async movimentarMeta(novo: NovoMovimento): Promise<MovimentoDaMeta> {
+    const dados = validarNovoMovimento(novo);
+    const { familia } = await this.contexto();
+    const { data, error } = await this.cliente
+      .from("movimentos_das_metas")
+      .insert({ familia_id: familia.id, meta_id: dados.metaId, data: dados.data, valor_centavos: dados.valorCentavos })
+      .select(COLUNAS_MOVIMENTO)
+      .single();
+    if (error) throw traduzir(error);
+    return paraMovimento(data as LinhaMovimento);
+  }
+
+  async excluirMovimento(id: string): Promise<void> {
+    await this.excluir("movimentos_das_metas", id, "Movimento não encontrado.");
+  }
+
   /**
    * Tempo real pelo Supabase Realtime (Postgres Changes). Inclusão e alteração
    * chegam filtradas pela família, e o Realtime ainda confere o RLS de quem
@@ -696,6 +890,20 @@ export class RepositorioSupabase implements Repositorio {
       parado = true;
       if (canal) void this.cliente.removeChannel(canal);
     };
+  }
+
+  /** Exclui pelo id, só da família; o que não existe (ou é de outra família) dá nao_encontrado. */
+  private async excluir(tabela: string, id: string, mensagem: string): Promise<void> {
+    if (!FORMA_DE_UUID.test(id)) throw naoEncontrado(mensagem);
+    const { familia } = await this.contexto();
+    const { data, error } = await this.cliente
+      .from(tabela)
+      .delete()
+      .eq("id", id)
+      .eq("familia_id", familia.id)
+      .select("id");
+    if (error) throw traduzir(error);
+    if (data.length === 0) throw naoEncontrado(mensagem);
   }
 
   private async listar<T>(tabela: string, colunas: string): Promise<T[]> {

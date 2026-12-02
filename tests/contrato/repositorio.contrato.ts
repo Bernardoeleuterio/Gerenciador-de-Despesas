@@ -644,4 +644,146 @@ export function testarContrato(criar: () => Promise<Repositorio>) {
     await expect(repo.alterarConta(id, { nome: "X" })).rejects.toMatchObject({ codigo: "nao_encontrado" });
     await expect(repo.excluirConta(id)).rejects.toMatchObject({ codigo: "nao_encontrado" });
   });
+
+  // --- Orçamento por categoria ----------------------------------------------------
+
+  /** A categoria de gasto (ou de receita) pelo nome. */
+  async function categoriaPeloNome(nome: string) {
+    return (await repo.categorias()).find((categoria) => categoria.nome === nome)!;
+  }
+
+  it("a família começa sem orçamentos, sem metas e sem nada guardado", async () => {
+    expect(await repo.orcamentos()).toEqual([]);
+    expect(await repo.metas()).toEqual([]);
+    expect(await repo.movimentosDasMetas()).toEqual([]);
+  });
+
+  it("define o limite da categoria num mês; no mesmo mês, troca o valor sem duplicar", async () => {
+    const mercado = await categoriaPeloNome("Mercado");
+    const definido = await repo.definirOrcamento(mercado.id, "2026-12", 150_000);
+    expect(definido).toEqual({ id: expect.any(String), categoriaId: mercado.id, mes: "2026-12", limiteCentavos: 150_000 });
+    const trocado = await repo.definirOrcamento(mercado.id, "2026-12", 180_000);
+    expect(trocado).toEqual({ ...definido, limiteCentavos: 180_000 });
+    expect(await repo.orcamentos()).toEqual([trocado]);
+  });
+
+  it("cada mês definido é uma linha, pelo mês; nulo tira o limite daquele mês em diante", async () => {
+    const [mercado, lazer] = await Promise.all([categoriaPeloNome("Mercado"), categoriaPeloNome("Lazer")]);
+    const fevereiro = await repo.definirOrcamento(mercado.id, "2027-02", null);
+    const dezembro = await repo.definirOrcamento(mercado.id, "2026-12", 150_000);
+    const doLazer = await repo.definirOrcamento(lazer.id, "2026-12", 40_000);
+    expect(fevereiro.limiteCentavos).toBeNull();
+    const esperado = [dezembro, doLazer].sort((a, b) => a.categoriaId.localeCompare(b.categoriaId));
+    expect(await repo.orcamentos()).toEqual([...esperado, fevereiro]);
+  });
+
+  it("limite só de categoria de gasto, desta família, com mês e valor válidos", async () => {
+    const [mercado, salario] = await Promise.all([categoriaPeloNome("Mercado"), categoriaPeloNome("Salário")]);
+    const recusa = { codigo: "invalido" };
+    await expect(repo.definirOrcamento(salario.id, "2026-12", 100_000)).rejects.toMatchObject(recusa);
+    await expect(repo.definirOrcamento(ALHEIO, "2026-12", 100_000)).rejects.toMatchObject(recusa);
+    for (const mes of ["2026-13", "2026-12-01", "dezembro"]) {
+      await expect(repo.definirOrcamento(mercado.id, mes, 100_000)).rejects.toMatchObject(recusa);
+    }
+    for (const valor of [0, -100, 10.5, 1_000_000_001]) {
+      await expect(repo.definirOrcamento(mercado.id, "2026-12", valor)).rejects.toMatchObject(recusa);
+    }
+    expect(await repo.orcamentos()).toEqual([]);
+  });
+
+  it("excluir o limite do mês (o desfazer); o que não existe dá nao_encontrado", async () => {
+    const mercado = await categoriaPeloNome("Mercado");
+    const novembro = await repo.definirOrcamento(mercado.id, "2026-11", 150_000);
+    const dezembro = await repo.definirOrcamento(mercado.id, "2026-12", 180_000);
+    await repo.excluirOrcamento(dezembro.id);
+    expect(await repo.orcamentos()).toEqual([novembro]);
+    await expect(repo.excluirOrcamento(dezembro.id)).rejects.toMatchObject({ codigo: "nao_encontrado" });
+    await expect(repo.excluirOrcamento("nao-e-um-id")).rejects.toMatchObject({ codigo: "nao_encontrado" });
+  });
+
+  // --- Metas de economia ----------------------------------------------------------
+
+  it("cria a meta: entra no plano no mês de hoje, ou no mês dito; as metas vêm por nome", async () => {
+    const viagem = await repo.criarMeta({ nome: " Viagem de julho ", alvoCentavos: 600_000, porMesCentavos: 50_000 });
+    expect(viagem).toEqual({
+      id: expect.any(String),
+      nome: "Viagem de julho",
+      alvoCentavos: 600_000,
+      porMesCentavos: 50_000,
+      desde: mesDe(hojeEmSaoPaulo()),
+    });
+    const reserva = await repo.criarMeta({
+      nome: "Reserva de emergência",
+      alvoCentavos: 2_000_000,
+      porMesCentavos: 30_000,
+      desde: "2026-06",
+    });
+    expect(reserva.desde).toBe("2026-06");
+    expect(await repo.metas()).toEqual([reserva, viagem]);
+  });
+
+  it("meta com nome repetido, sem nome ou com valor fora da faixa: recusa", async () => {
+    await repo.criarMeta({ nome: "Viagem", alvoCentavos: 600_000, porMesCentavos: 50_000 });
+    const recusa = { codigo: "invalido" };
+    await expect(repo.criarMeta({ nome: "Viagem", alvoCentavos: 1, porMesCentavos: 1 })).rejects.toMatchObject(recusa);
+    await expect(repo.criarMeta({ nome: "  ", alvoCentavos: 1, porMesCentavos: 1 })).rejects.toMatchObject(recusa);
+    await expect(repo.criarMeta({ nome: "Carro", alvoCentavos: 0, porMesCentavos: 1 })).rejects.toMatchObject(recusa);
+    await expect(repo.criarMeta({ nome: "Carro", alvoCentavos: 1, porMesCentavos: -5 })).rejects.toMatchObject(recusa);
+    await expect(
+      repo.criarMeta({ nome: "Carro", alvoCentavos: 1, porMesCentavos: 1, desde: "2026-06-01" }),
+    ).rejects.toMatchObject(recusa);
+    expect(await repo.metas()).toHaveLength(1);
+  });
+
+  it("muda o nome, o alvo e o quanto guardar por mês; o nome continua único", async () => {
+    const viagem = await repo.criarMeta({ nome: "Viagem", alvoCentavos: 600_000, porMesCentavos: 50_000 });
+    const reserva = await repo.criarMeta({ nome: "Reserva", alvoCentavos: 2_000_000, porMesCentavos: 30_000 });
+    expect(await repo.alterarMeta(viagem.id, { alvoCentavos: 800_000, porMesCentavos: 60_000 })).toEqual({
+      ...viagem,
+      alvoCentavos: 800_000,
+      porMesCentavos: 60_000,
+    });
+    await expect(repo.alterarMeta(viagem.id, { nome: "Reserva" })).rejects.toMatchObject({ codigo: "invalido" });
+    expect(await repo.alterarMeta(reserva.id, {})).toEqual(reserva);
+  });
+
+  it("guarda e tira dinheiro da meta: do mais recente para o mais antigo, o último primeiro no mesmo dia", async () => {
+    const viagem = await repo.criarMeta({ nome: "Viagem", alvoCentavos: 600_000, porMesCentavos: 50_000 });
+    const primeiro = await repo.movimentarMeta({ metaId: viagem.id, data: "2026-11-06", valorCentavos: 50_000 });
+    const segundo = await repo.movimentarMeta({ metaId: viagem.id, data: "2026-12-06", valorCentavos: 50_000 });
+    const tirou = await repo.movimentarMeta({ metaId: viagem.id, data: "2026-12-06", valorCentavos: -20_000 });
+    expect(primeiro).toEqual({ id: expect.any(String), metaId: viagem.id, data: "2026-11-06", valorCentavos: 50_000 });
+    expect(await repo.movimentosDasMetas()).toEqual([tirou, segundo, primeiro]);
+  });
+
+  it("movimento de zero, em meta de fora ou com data errada: recusa; excluir é o desfazer", async () => {
+    const viagem = await repo.criarMeta({ nome: "Viagem", alvoCentavos: 600_000, porMesCentavos: 50_000 });
+    const recusa = { codigo: "invalido" };
+    await expect(repo.movimentarMeta({ metaId: viagem.id, data: "2026-12-06", valorCentavos: 0 })).rejects.toMatchObject(recusa);
+    await expect(repo.movimentarMeta({ metaId: ALHEIO, data: "2026-12-06", valorCentavos: 100 })).rejects.toMatchObject(recusa);
+    await expect(repo.movimentarMeta({ metaId: viagem.id, data: "2026-02-30", valorCentavos: 100 })).rejects.toMatchObject(recusa);
+
+    const guardou = await repo.movimentarMeta({ metaId: viagem.id, data: "2026-12-06", valorCentavos: 50_000 });
+    await repo.excluirMovimento(guardou.id);
+    expect(await repo.movimentosDasMetas()).toEqual([]);
+    await expect(repo.excluirMovimento(guardou.id)).rejects.toMatchObject({ codigo: "nao_encontrado" });
+  });
+
+  it("excluir a meta leva o que foi guardado nela, e só nela", async () => {
+    const viagem = await repo.criarMeta({ nome: "Viagem", alvoCentavos: 600_000, porMesCentavos: 50_000 });
+    const reserva = await repo.criarMeta({ nome: "Reserva", alvoCentavos: 2_000_000, porMesCentavos: 30_000 });
+    await repo.movimentarMeta({ metaId: viagem.id, data: "2026-12-06", valorCentavos: 50_000 });
+    const naReserva = await repo.movimentarMeta({ metaId: reserva.id, data: "2026-12-06", valorCentavos: 30_000 });
+    await repo.excluirMeta(viagem.id);
+    expect(await repo.metas()).toEqual([reserva]);
+    expect(await repo.movimentosDasMetas()).toEqual([naReserva]);
+  });
+
+  it.each([
+    ["que não existe", ALHEIO],
+    ["que nem é um id", "nao-e-um-id"],
+  ])("mudar ou excluir meta %s dá nao_encontrado", async (_, id) => {
+    await expect(repo.alterarMeta(id, { nome: "X" })).rejects.toMatchObject({ codigo: "nao_encontrado" });
+    await expect(repo.excluirMeta(id)).rejects.toMatchObject({ codigo: "nao_encontrado" });
+  });
 }

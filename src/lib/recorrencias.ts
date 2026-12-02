@@ -1,13 +1,9 @@
 import type { Lancamento, Recorrencia } from "@/lib/dados/repositorio";
 import { somarDias } from "@/lib/lancamento-rapido/datas";
+import { diasNoMes } from "@/lib/meses";
 
 // As datas das contas fixas: as mesmas contas do banco (privado.vencimento),
 // para a demo e para a tela.
-
-function diasNoMes(mes: string): number {
-  const [ano, numero] = mes.split("-").map(Number);
-  return new Date(Date.UTC(ano, numero, 0)).getUTCDate();
-}
 
 /** O vencimento no mês `AAAA-MM`: num mês mais curto que o dia (31 em fevereiro), o último dia. */
 export function vencimentoNoMes(mes: string, dia: number): string {

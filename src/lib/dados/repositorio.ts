@@ -127,6 +127,55 @@ export interface NovaRecorrencia {
 
 export type AlteracaoRecorrencia = Partial<NovaRecorrencia>;
 
+/**
+ * O limite de uma categoria de gasto, definido num mês: vale dele em diante,
+ * até o próximo mês em que alguém mudar. Quem diz o limite de um mês qualquer
+ * é `limiteNoMes()`, em `@/lib/orcamento`.
+ */
+export interface Orcamento {
+  id: string;
+  categoriaId: string;
+  /** O mês em que o limite começa a valer, `AAAA-MM`. */
+  mes: string;
+  /** Nulo: deste mês em diante, a categoria fica sem limite. */
+  limiteCentavos: number | null;
+}
+
+/** Uma meta de economia: a viagem, a reserva de emergência. */
+export interface Meta {
+  id: string;
+  nome: string;
+  /** Quanto se quer juntar. */
+  alvoCentavos: number;
+  /** Quanto guardar por mês: é o que a renda com destino separa para ela. */
+  porMesCentavos: number;
+  /** O mês em que a meta entrou no plano, `AAAA-MM`: dele em diante, conta na renda com destino. */
+  desde: string;
+}
+
+export interface NovaMeta {
+  nome: string;
+  alvoCentavos: number;
+  porMesCentavos: number;
+  /** Sem `desde`, a meta entra no plano no mês de hoje. */
+  desde?: string;
+}
+
+/** O mês em que a meta entrou no plano não muda. */
+export type AlteracaoMeta = Partial<Omit<NovaMeta, "desde">>;
+
+/** Dinheiro que entrou numa meta (ou saiu dela). O quanto já foi guardado é a soma. */
+export interface MovimentoDaMeta {
+  id: string;
+  metaId: string;
+  /** `AAAA-MM-DD`. */
+  data: string;
+  /** Positivo: guardou na meta; negativo: tirou dela. Nunca zero. */
+  valorCentavos: number;
+}
+
+export type NovoMovimento = Omit<MovimentoDaMeta, "id">;
+
 /** Uma regra que a família ensinou: quando o texto tem o termo, a categoria é esta. */
 export interface Regra {
   id: string;
@@ -209,6 +258,27 @@ export interface Repositorio {
    * e previsto apagado não volta no mesmo mês. Devolve quantos criou.
    */
   gerarPrevistos(): Promise<number>;
+  /** Os limites de todas as categorias, de todos os meses: pelo mês, do mais antigo ao mais novo. */
+  orcamentos(): Promise<Orcamento[]>;
+  /**
+   * O limite da categoria (de gasto) do mês `AAAA-MM` em diante, até o próximo
+   * mês que já tem outro; nulo tira o limite. No mesmo mês, troca o que havia.
+   */
+  definirOrcamento(categoriaId: string, mes: string, limiteCentavos: number | null): Promise<Orcamento>;
+  /** Tira o que foi definido naquele mês: ele volta a seguir o limite de antes (é o "desfazer"). */
+  excluirOrcamento(id: string): Promise<void>;
+  /** As metas de economia da família, por nome. */
+  metas(): Promise<Meta[]>;
+  criarMeta(nova: NovaMeta): Promise<Meta>;
+  alterarMeta(id: string, mudancas: AlteracaoMeta): Promise<Meta>;
+  /** O que foi guardado nela sai junto. */
+  excluirMeta(id: string): Promise<void>;
+  /** O que entrou e saiu das metas: do mais recente para o mais antigo; no mesmo dia, o último primeiro. */
+  movimentosDasMetas(): Promise<MovimentoDaMeta[]>;
+  /** Guarda dinheiro na meta (valor positivo) ou tira dela (negativo). */
+  movimentarMeta(novo: NovoMovimento): Promise<MovimentoDaMeta>;
+  /** Desfaz um movimento. */
+  excluirMovimento(id: string): Promise<void>;
   /**
    * Avisa quando os lançamentos da família podem ter mudado em outro lugar (o
    * celular de outra pessoa, outra aba). O aviso não traz o que mudou: quem
@@ -233,6 +303,11 @@ export class ErroRepositorio extends Error {
 /** Ordena por um texto, em português (acento e caixa não atrapalham a ordem). */
 export function ordenarPor<T>(itens: T[], texto: (item: T) => string): T[] {
   return [...itens].sort((a, b) => texto(a).localeCompare(texto(b), "pt-BR"));
+}
+
+/** Os limites pelo mês em que começam; no mesmo mês, pela categoria (para não variar). */
+export function ordenarOrcamentos(itens: Orcamento[]): Orcamento[] {
+  return [...itens].sort((a, b) => a.mes.localeCompare(b.mes) || a.categoriaId.localeCompare(b.categoriaId));
 }
 
 /** As contas fixas pelo dia do vencimento; no mesmo dia, pela descrição (e pelo id, para não variar). */

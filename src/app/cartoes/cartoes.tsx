@@ -6,6 +6,7 @@ import { Campo } from "@/componentes/campo";
 import { mensagemDoErro, semFamilia } from "@/componentes/erros";
 import { botaoDiscreto, botaoPerigo, botaoPrincipal, campo, cartao, cartaoLista } from "@/componentes/estilos";
 import { Folha } from "@/componentes/folha";
+import { SetaDoMes } from "@/componentes/seta-do-mes";
 import { faturaDoMes, ehCartao, periodoDaFatura, situacaoDaFatura, type Cartao, type Fatura } from "@/lib/cartao";
 import {
   obterRepositorio,
@@ -193,8 +194,8 @@ export function Cartoes() {
               Faturas de {nomeDoMes(dados.mes)}
             </h2>
             <div className="-mr-3 flex shrink-0 items-center">
-              <Seta anterior disabled={buscando} onClick={() => void irParaMes(mesAnterior(dados.mes))} />
-              <Seta disabled={buscando} onClick={() => void irParaMes(mesSeguinte(dados.mes))} />
+              <SetaDoMes direcao="anterior" disabled={buscando} onClick={() => void irParaMes(mesAnterior(dados.mes))} />
+              <SetaDoMes direcao="seguinte" disabled={buscando} onClick={() => void irParaMes(mesSeguinte(dados.mes))} />
             </div>
           </div>
           {dados.mes !== mesDeHoje && (
@@ -248,23 +249,6 @@ export function Cartoes() {
         />
       )}
     </div>
-  );
-}
-
-function Seta(props: { anterior?: boolean; disabled?: boolean; onClick: () => void }) {
-  const { anterior } = props;
-  return (
-    <button
-      type="button"
-      aria-label={anterior ? "Mês anterior" : "Próximo mês"}
-      disabled={props.disabled}
-      onClick={props.onClick}
-      className={`${botaoDiscreto} size-11 px-0`}
-    >
-      <svg aria-hidden viewBox="0 0 20 20" className="size-5" fill="none" stroke="currentColor" strokeWidth="2">
-        <path d={anterior ? "M12.5 4.5 7 10l5.5 5.5" : "M7.5 4.5 13 10l-5.5 5.5"} strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
-    </button>
   );
 }
 

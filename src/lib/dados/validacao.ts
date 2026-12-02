@@ -4,12 +4,15 @@ import {
   type AlteracaoConta,
   type AlteracaoDasParcelas,
   type AlteracaoLancamento,
+  type AlteracaoMeta,
   type AlteracaoRecorrencia,
   type Conta,
   type NovaConta,
+  type NovaMeta,
   type NovaRecorrencia,
   type NovoConvite,
   type NovoLancamento,
+  type NovoMovimento,
 } from "./repositorio";
 
 // O Zod testa se pode usar `new Function` para validar mais rápido. A CSP do
@@ -74,6 +77,35 @@ const esquemaNovaRecorrencia = z.strictObject({
 const esquemaAlteracaoRecorrencia = esquemaNovaRecorrencia.partial();
 
 const esquemaMes = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
+
+/** As regras de um limite, as do banco: categoria, mês e valor (ou nulo, que tira o limite). */
+const esquemaOrcamento = z.strictObject({
+  categoriaId: z.uuid(),
+  mes: esquemaMes,
+  limiteCentavos: z.number().int().min(1).max(1_000_000_000).nullable(),
+});
+
+/** As regras de uma meta de economia, as do banco. */
+const esquemaNovaMeta = z.strictObject({
+  nome: z.string().trim().min(1).max(60),
+  alvoCentavos: z.number().int().min(1).max(1_000_000_000),
+  porMesCentavos: z.number().int().min(1).max(1_000_000_000),
+  desde: esquemaMes.optional(),
+});
+
+const esquemaAlteracaoMeta = esquemaNovaMeta.omit({ desde: true }).partial();
+
+/** Guardou (positivo) ou tirou (negativo): nunca zero, como o `check` do banco. */
+const esquemaNovoMovimento = z.strictObject({
+  metaId: z.uuid(),
+  data: z.iso.date(),
+  valorCentavos: z
+    .number()
+    .int()
+    .min(-1_000_000_000)
+    .max(1_000_000_000)
+    .refine((valor) => valor !== 0, "O valor não pode ser zero."),
+});
 
 /** "  iFood " → "ifood"; "Seu  Zé" → "seu ze": é assim que a regra é guardada e comparada. */
 export function normalizarTermo(termo: string): string {
@@ -161,6 +193,26 @@ export function validarRegra(termo: string, categoriaId: string): { termo: strin
 
 export function validarNovoConvite(novo: NovoConvite): NovoConvite {
   return validar(esquemaNovoConvite, novo, "Convite");
+}
+
+export function validarOrcamento(
+  categoriaId: string,
+  mes: string,
+  limiteCentavos: number | null,
+): { categoriaId: string; mes: string; limiteCentavos: number | null } {
+  return validar(esquemaOrcamento, { categoriaId, mes, limiteCentavos }, "Limite");
+}
+
+export function validarNovaMeta(nova: NovaMeta): NovaMeta {
+  return validar(esquemaNovaMeta, nova, "Meta");
+}
+
+export function validarAlteracaoMeta(mudancas: AlteracaoMeta): AlteracaoMeta {
+  return validar(esquemaAlteracaoMeta, mudancas, "Alteração");
+}
+
+export function validarNovoMovimento(novo: NovoMovimento): NovoMovimento {
+  return validar(esquemaNovoMovimento, novo, "Movimento");
 }
 
 /** Dois dias `AAAA-MM-DD`, o primeiro até o segundo: o período que se pede ao repositório. */

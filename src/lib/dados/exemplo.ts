@@ -1,10 +1,10 @@
 import { dividirEmParcelas } from "@/lib/cartao";
 import { diaDaSemana } from "@/lib/lancamento-rapido/datas";
-import { mesAnterior, mesDe, mesSeguinte } from "@/lib/meses";
+import { diasNoMes, mesAnterior, mesDe, mesSeguinte } from "@/lib/meses";
 import { sementeDe, sorteador, type Sorteio } from "@/lib/sorteio";
 import { CATEGORIAS_PADRAO } from "./categorias-padrao";
 import { VERSAO_DEMO, type EstadoDemo, type LancamentoGuardado, type RecorrenciaGuardada } from "./estado-demo";
-import type { Categoria, Conta, Convite, Membro } from "./repositorio";
+import type { Categoria, Conta, Convite, Membro, Meta, MovimentoDaMeta, Orcamento } from "./repositorio";
 
 /**
  * A família de exemplo da demo: seis meses de gastos que parecem de verdade —
@@ -13,13 +13,13 @@ import type { Categoria, Conta, Convite, Membro } from "./repositorio";
  * repetem são contas fixas: no mês de hoje, as que ainda não venceram estão
  * previstas, esperando alguém marcar como paga. De vez em quando, uma compra
  * parcelada no cartão, com as parcelas que ainda vêm nos meses seguintes.
+ * Ela tem limites para as categorias principais (o do mercado subiu no meio
+ * do caminho) e duas metas, com o que guarda todo dia 6, depois do salário.
  *
  * Tudo sai de uma semente: a mesma semente e o mesmo "hoje" dão exatamente os
  * mesmos dados (é o que deixa os prints do README reproduzíveis). Cada mês
  * tem a sua própria semente, então outubro sai sempre igual, em qualquer dia
  * em que a demo abrir.
- *
- * O gerador cresce junto com o app: os orçamentos entram na etapa deles.
  */
 
 /** A semente da família de exemplo. */
@@ -89,10 +89,30 @@ const CONTAS_FIXAS: readonly ContaFixa[] = [
   { descricao: "água", categoria: "Contas da casa", dia: 20, centavos: 9_000, varia: [68, 112], forma: "pix", quem: "voce", hora: 10 },
 ];
 
-function diasNoMes(mes: string): number {
-  const [ano, numero] = mes.split("-").map(Number);
-  return new Date(Date.UTC(ano, numero, 0)).getUTCDate();
-}
+/**
+ * Os limites da família de exemplo, desde o primeiro mês: as categorias
+ * principais. Somam R$ 6.500 — com as metas, R$ 7.000 dos R$ 7.200 dos salários.
+ */
+const LIMITES: readonly { categoria: NomeDaCategoria; centavos: number }[] = [
+  { categoria: "Moradia", centavos: 250_000 },
+  { categoria: "Mercado", centavos: 170_000 },
+  { categoria: "Delivery e restaurantes", centavos: 65_000 },
+  { categoria: "Transporte", centavos: 60_000 },
+  { categoria: "Contas da casa", centavos: 55_000 },
+  { categoria: "Lazer", centavos: 30_000 },
+];
+
+/** O mercado subiu, e o limite subiu junto: de dois meses atrás em diante, R$ 1.900. */
+const MERCADO_DEPOIS = 190_000;
+
+/** As metas da família de exemplo. A reserva já tinha um tanto guardado quando entrou no app. */
+const METAS: readonly { nome: string; alvo: number; porMes: number; jaTinha: number }[] = [
+  { nome: "Viagem de férias", alvo: 600_000, porMes: 30_000, jaTinha: 0 },
+  { nome: "Reserva de emergência", alvo: 2_000_000, porMes: 20_000, jaTinha: 450_000 },
+];
+
+/** O dia em que a família guarda nas metas: logo depois do salário. */
+const DIA_DE_GUARDAR = 6;
 
 /** Um valor qualquer entre `min` e `max` reais, com centavos quebrados (mercado, luz). */
 function valor(sorteio: Sorteio, min: number, max: number): number {
@@ -268,6 +288,40 @@ export function familiaDeExemplo(hoje: string, semente: number = SEMENTE_DO_EXEM
   const meses = [mesDe(hoje)];
   while (meses.length < MESES_DO_EXEMPLO) meses.unshift(mesAnterior(meses[0]));
 
+  // O orçamento: os limites desde o primeiro mês, e o do mercado mudado dois meses atrás
+  const definido = (nome: NomeDaCategoria, mes: string, centavos: number): Orcamento => ({
+    id: sorteador(sementeDe(`${semente}:orcamento:${nome}:${mes}`)).uuid(),
+    categoriaId: categoria.get(nome)!.id,
+    mes,
+    limiteCentavos: centavos,
+  });
+  const mudouOMercado = mesAnterior(mesAnterior(mesDe(hoje)));
+  const orcamentos = [
+    ...LIMITES.map(({ categoria: nome, centavos }) => definido(nome, meses[0], centavos)),
+    definido("Mercado", mudouOMercado, MERCADO_DEPOIS),
+  ];
+
+  // As metas, no plano desde o primeiro mês; todo dia 6, o que cabe nelas. De
+  // vez em quando, a viagem fica com a metade (um mês mais apertado)
+  const metas: Meta[] = METAS.map(({ nome, alvo, porMes }) => ({
+    id: fixo.uuid(),
+    nome,
+    alvoCentavos: alvo,
+    porMesCentavos: porMes,
+    desde: meses[0],
+  }));
+  const movimentosDasMetas: MovimentoDaMeta[] = [];
+  for (const mes of meses) {
+    const dia = `${mes}-${String(DIA_DE_GUARDAR).padStart(2, "0")}`;
+    if (dia > hoje) continue;
+    const sorteio = sorteador(sementeDe(`${semente}:${mes}:metas`));
+    METAS.forEach(({ porMes, jaTinha }, indice) => {
+      const apertado = indice === 0 && sorteio.chance(0.25);
+      const valor = (apertado ? porMes / 2 : porMes) + (mes === meses[0] ? jaTinha : 0);
+      movimentosDasMetas.push({ id: sorteio.uuid(), metaId: metas[indice].id, data: dia, valorCentavos: valor });
+    });
+  }
+
   // As compras parceladas, pelo dia da compra. As dos meses de antes contam
   // também: as parcelas delas caem nestes meses. A que ainda não aconteceu, não.
   const inicioDosMeses = `${meses[0]}-01`;
@@ -352,5 +406,8 @@ export function familiaDeExemplo(hoje: string, semente: number = SEMENTE_DO_EXEM
     convites,
     regras: [],
     recorrencias,
+    orcamentos,
+    metas,
+    movimentosDasMetas,
   };
 }

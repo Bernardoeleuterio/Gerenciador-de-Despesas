@@ -3,6 +3,14 @@ import { faturaDoMes, ehCartao, mesDaFatura } from "@/lib/cartao";
 import { diaDaSemana } from "@/lib/lancamento-rapido/datas";
 import { interpretar } from "@/lib/lancamento-rapido/interpretar";
 import { mesDe, mesSeguinte } from "@/lib/meses";
+import {
+  guardadoNoMes,
+  limiteNoMes,
+  limitesNoMes,
+  orcamentoDasCategorias,
+  progressoDaMeta,
+  rendaComDestino,
+} from "@/lib/orcamento";
 import { resumir } from "@/lib/resumo";
 import { RepositorioDemo, type Armazenamento } from "./demo";
 import type { EstadoDemo } from "./estado-demo";
@@ -241,6 +249,65 @@ describe("família de exemplo: as contas fixas", () => {
     expect(janeiro.filter((l) => l.status === "previsto")).toHaveLength(12);
     expect(janeiro.find((l) => l.descricao === "aluguel")).toMatchObject({ data: "2027-01-10", valorCentavos: 180_000 });
     expect(await repo.gerarPrevistos()).toBe(0);
+  });
+});
+
+describe("família de exemplo: o orçamento e as metas", () => {
+  const idDa = (nome: string) => exemplo.categorias.find((item) => item.nome === nome)!.id;
+
+  it("os limites valem desde o primeiro mês; o do mercado subiu dois meses atrás, e os meses de antes ficam com o antigo", () => {
+    expect(exemplo.orcamentos.every((orcamento) => orcamento.mes === "2026-06" || orcamento.mes === "2026-09")).toBe(true);
+    const doMercado = (mes: string) => limiteNoMes(exemplo.orcamentos, idDa("Mercado"), mes)?.limiteCentavos;
+    expect(MESES.map(doMercado)).toEqual([170_000, 170_000, 170_000, 190_000, 190_000, 190_000]);
+    expect(limitesNoMes(exemplo.orcamentos, "2026-11").size).toBe(6);
+    // Categoria de gasto, todas
+    expect(exemplo.orcamentos.every((orcamento) => tipoDaCategoria.get(orcamento.categoriaId) === "despesa")).toBe(true);
+  });
+
+  it("o orçamento aperta de verdade: em algum mês, alguma categoria passa do limite, e outra fica perto", () => {
+    const situacoes = MESES.flatMap((mes) =>
+      orcamentoDasCategorias(doMes(exemplo, mes), exemplo.orcamentos, mes, exemplo.categorias)
+        .map((linha) => linha.situacao)
+        .filter((situacao) => situacao !== null),
+    );
+    expect(situacoes).toContain("passou");
+    expect(situacoes).toContain("perto");
+    expect(situacoes).toContain("ok");
+  });
+
+  it("com os salários, a renda com destino sobra um pouco: o plano cabe na renda", () => {
+    for (const mes of MESES) {
+      const conta = rendaComDestino({
+        lancamentos: doMes(exemplo, mes),
+        orcamentos: exemplo.orcamentos,
+        metas: exemplo.metas,
+        movimentos: exemplo.movimentosDasMetas,
+        mes,
+      });
+      expect(conta.metasCentavos, mes).toBe(50_000);
+      expect(conta.semDestinoCentavos, mes).toBeGreaterThan(0);
+    }
+  });
+
+  it("todo dia 6, o que cabe em cada meta; a reserva começa com o que já tinha, e nenhuma chega lá ainda", () => {
+    const [viagem, reserva] = ["Viagem de férias", "Reserva de emergência"].map(
+      (nome) => exemplo.metas.find((meta) => meta.nome === nome)!,
+    );
+    expect(exemplo.metas.every((meta) => meta.desde === "2026-06")).toBe(true);
+    expect(exemplo.movimentosDasMetas.every((movimento) => movimento.data.endsWith("-06"))).toBe(true);
+    for (const mes of MESES) {
+      expect(guardadoNoMes(reserva.id, exemplo.movimentosDasMetas, mes)).toBe(mes === "2026-06" ? 470_000 : 20_000);
+      expect([15_000, 30_000]).toContain(guardadoNoMes(viagem.id, exemplo.movimentosDasMetas, mes));
+    }
+    for (const meta of [viagem, reserva]) {
+      expect(progressoDaMeta(meta, exemplo.movimentosDasMetas, "2026-11").alcancada).toBe(false);
+    }
+  });
+
+  it("no dia 5, ainda não guardou no mês de hoje; os ids das metas são os mesmos em qualquer dia", () => {
+    const dia5 = familiaDeExemplo("2026-12-05");
+    expect(dia5.movimentosDasMetas.some((movimento) => mesDe(movimento.data) === "2026-12")).toBe(false);
+    expect(dia5.metas.map((meta) => meta.id)).toEqual(exemplo.metas.map((meta) => meta.id));
   });
 });
 

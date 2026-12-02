@@ -6,11 +6,13 @@ import { VERSAO_DEMO, type EstadoDemo, type LancamentoGuardado, type Recorrencia
 import { familiaDeExemplo } from "./exemplo";
 import {
   ErroRepositorio,
+  ordenarOrcamentos,
   ordenarPor,
   ordenarRecorrencias,
   type AlteracaoConta,
   type AlteracaoDasParcelas,
   type AlteracaoLancamento,
+  type AlteracaoMeta,
   type AlteracaoRecorrencia,
   type Categoria,
   type Conta,
@@ -18,10 +20,15 @@ import {
   type Familia,
   type Lancamento,
   type Membro,
+  type Meta,
+  type MovimentoDaMeta,
   type NovaConta,
+  type NovaMeta,
   type NovaRecorrencia,
   type NovoConvite,
   type NovoLancamento,
+  type NovoMovimento,
+  type Orcamento,
   type Recorrencia,
   type Regra,
   type Repositorio,
@@ -32,11 +39,15 @@ import {
   validarAlteracaoConta,
   validarAlteracaoDasParcelas,
   validarAlteracaoLancamento,
+  validarAlteracaoMeta,
   validarAlteracaoRecorrencia,
   validarNovaConta,
+  validarNovaMeta,
   validarNovaRecorrencia,
   validarNovoConvite,
   validarNovoLancamento,
+  validarNovoMovimento,
+  validarOrcamento,
   validarParcelas,
   validarPeriodo,
   validarRegra,
@@ -103,6 +114,9 @@ export function familiaVazia(): EstadoDemo {
     convites: [],
     regras: [],
     recorrencias: [],
+    orcamentos: [],
+    metas: [],
+    movimentosDasMetas: [],
   };
 }
 
@@ -119,12 +133,16 @@ function carregar(armazenamento: Armazenamento | null): EstadoDemo | null {
       Array.isArray(estado.contas) &&
       Array.isArray(estado.lancamentos);
     if (!valido) return null;
-    // Guardado antes dos convites, das regras ou das contas fixas existirem: segue valendo, sem nenhum
+    // Guardado sem alguma das listas (convites, regras…): segue valendo, sem nenhum
+    const lista = <T>(itens: T[] | undefined): T[] => (Array.isArray(itens) ? itens : []);
     return {
       ...(estado as EstadoDemo),
-      convites: Array.isArray(estado.convites) ? estado.convites : [],
-      regras: Array.isArray(estado.regras) ? estado.regras : [],
-      recorrencias: Array.isArray(estado.recorrencias) ? estado.recorrencias : [],
+      convites: lista(estado.convites),
+      regras: lista(estado.regras),
+      recorrencias: lista(estado.recorrencias),
+      orcamentos: lista(estado.orcamentos),
+      metas: lista(estado.metas),
+      movimentosDasMetas: lista(estado.movimentosDasMetas),
     };
   } catch {
     // JSON quebrado ou armazenamento bloqueado (aba anônima): começa do zero
@@ -510,6 +528,102 @@ export class RepositorioDemo implements Repositorio {
     return criados;
   }
 
+  async orcamentos(): Promise<Orcamento[]> {
+    return ordenarOrcamentos(structuredClone(this.estado.orcamentos));
+  }
+
+  async definirOrcamento(categoriaId: string, mes: string, limiteCentavos: number | null): Promise<Orcamento> {
+    const dados = validarOrcamento(categoriaId, mes, limiteCentavos);
+    // O papel da FK composta com o tipo: categoria de gasto, desta família
+    const categoria = this.estado.categorias.find((item) => item.id === dados.categoriaId);
+    if (!categoria) throw new ErroRepositorio("invalido", "A categoria não é desta família.");
+    if (categoria.tipo !== "despesa") throw new ErroRepositorio("invalido", "Orçamento é só de categoria de gasto.");
+
+    // Um limite por categoria e mês: definir de novo troca
+    let orcamento = this.estado.orcamentos.find((item) => item.categoriaId === dados.categoriaId && item.mes === dados.mes);
+    if (orcamento) orcamento.limiteCentavos = dados.limiteCentavos;
+    else {
+      orcamento = { id: crypto.randomUUID(), ...dados };
+      this.estado.orcamentos.push(orcamento);
+    }
+    this.salvar();
+    return structuredClone(orcamento);
+  }
+
+  async excluirOrcamento(id: string): Promise<void> {
+    const indice = this.estado.orcamentos.findIndex((item) => item.id === id);
+    if (indice === -1) throw new ErroRepositorio("nao_encontrado", "Limite não encontrado.");
+    this.estado.orcamentos.splice(indice, 1);
+    this.salvar();
+  }
+
+  async metas(): Promise<Meta[]> {
+    return ordenarPor(structuredClone(this.estado.metas), (meta) => meta.nome);
+  }
+
+  async criarMeta(nova: NovaMeta): Promise<Meta> {
+    const dados = validarNovaMeta(nova);
+    const meta: Meta = {
+      id: crypto.randomUUID(),
+      nome: dados.nome,
+      alvoCentavos: dados.alvoCentavos,
+      porMesCentavos: dados.porMesCentavos,
+      desde: dados.desde ?? mesDe(this.hoje()),
+    };
+    this.conferirMeta(meta);
+    this.estado.metas.push(meta);
+    this.salvar();
+    return structuredClone(meta);
+  }
+
+  async alterarMeta(id: string, mudancas: AlteracaoMeta): Promise<Meta> {
+    const dados = validarAlteracaoMeta(mudancas);
+    const meta = this.buscarMeta(id);
+    const alterada: Meta = { ...meta };
+    for (const [campo, valor] of Object.entries(dados)) {
+      if (valor !== undefined) Object.assign(alterada, { [campo]: valor });
+    }
+    this.conferirMeta(alterada);
+    Object.assign(meta, alterada);
+    this.salvar();
+    return structuredClone(meta);
+  }
+
+  async excluirMeta(id: string): Promise<void> {
+    const meta = this.buscarMeta(id);
+    this.estado.metas.splice(this.estado.metas.indexOf(meta), 1);
+    // O papel do "on delete cascade": o que foi guardado nela sai junto
+    this.estado.movimentosDasMetas = this.estado.movimentosDasMetas.filter((movimento) => movimento.metaId !== id);
+    this.salvar();
+  }
+
+  async movimentosDasMetas(): Promise<MovimentoDaMeta[]> {
+    // Do mais recente para o mais antigo; no mesmo dia, o último feito primeiro
+    return this.estado.movimentosDasMetas
+      .map((movimento, ordem) => ({ movimento, ordem }))
+      .sort((a, b) => b.movimento.data.localeCompare(a.movimento.data) || b.ordem - a.ordem)
+      .map(({ movimento }) => structuredClone(movimento));
+  }
+
+  async movimentarMeta(novo: NovoMovimento): Promise<MovimentoDaMeta> {
+    const dados = validarNovoMovimento(novo);
+    // O papel da FK composta: a meta é desta família
+    if (!this.estado.metas.some((meta) => meta.id === dados.metaId)) {
+      throw new ErroRepositorio("invalido", "A meta não é desta família.");
+    }
+    const movimento: MovimentoDaMeta = { id: crypto.randomUUID(), ...dados };
+    this.estado.movimentosDasMetas.push(movimento);
+    this.salvar();
+    return structuredClone(movimento);
+  }
+
+  async excluirMovimento(id: string): Promise<void> {
+    const indice = this.estado.movimentosDasMetas.findIndex((movimento) => movimento.id === id);
+    if (indice === -1) throw new ErroRepositorio("nao_encontrado", "Movimento não encontrado.");
+    this.estado.movimentosDasMetas.splice(indice, 1);
+    this.salvar();
+  }
+
   /**
    * Volta tudo à família de exemplo, como se a demo abrisse pela primeira vez.
    * Devolve a função que desfaz: põe de volta o que havia antes.
@@ -583,6 +697,19 @@ export class RepositorioDemo implements Repositorio {
     }
     if (conta.donoId !== null && !this.estado.membros.some((membro) => membro.id === conta.donoId)) {
       throw new ErroRepositorio("invalido", "Quem usa a conta não é desta família.");
+    }
+  }
+
+  private buscarMeta(id: string): Meta {
+    const meta = this.estado.metas.find((item) => item.id === id);
+    if (!meta) throw new ErroRepositorio("nao_encontrado", "Meta não encontrada.");
+    return meta;
+  }
+
+  /** O papel do `unique` do banco: um nome por família. */
+  private conferirMeta(meta: Meta): void {
+    if (this.estado.metas.some((item) => item.id !== meta.id && item.nome === meta.nome)) {
+      throw new ErroRepositorio("invalido", "Já existe uma meta com esse nome.");
     }
   }
 

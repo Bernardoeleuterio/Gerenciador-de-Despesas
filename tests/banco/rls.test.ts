@@ -12,7 +12,18 @@ const arquivos = readdirSync(pastaMigracoes)
   .sort();
 const migracoes = arquivos.map((arquivo) => readFileSync(pastaMigracoes + arquivo, "utf8"));
 
-const TABELAS = ["familias", "membros", "convites", "contas", "categorias", "lancamentos", "recorrencias"];
+const TABELAS = [
+  "familias",
+  "membros",
+  "convites",
+  "contas",
+  "categorias",
+  "lancamentos",
+  "recorrencias",
+  "orcamentos",
+  "metas",
+  "movimentos_das_metas",
+];
 
 const FAMILIA_A = "f000000a-0000-4000-8000-000000000000";
 const FAMILIA_B = "f000000b-0000-4000-8000-000000000000";
@@ -816,5 +827,193 @@ describe("contas fixas", () => {
     await expect(como(null, () => db.query("select public.gerar_previstos_do_mes()"))).rejects.toThrow(
       /permission denied/,
     );
+  });
+});
+
+describe("orçamentos", () => {
+  /** Define o limite como `usuario`; devolve o id. */
+  async function limite(
+    usuario: string,
+    dados: { familia: string; categoria: string; mes: string; centavos: number | null },
+  ): Promise<string> {
+    const { rows } = await como(usuario, () =>
+      db.query<{ id: string }>(
+        `insert into orcamentos (familia_id, categoria_id, mes, limite_centavos)
+         values ($1, $2, $3, $4) returning id`,
+        [dados.familia, dados.categoria, dados.mes, dados.centavos],
+      ),
+    );
+    return rows[0].id;
+  }
+
+  it("cada família vê e mexe só nos próprios limites; todo membro define", async () => {
+    const mercado = await categoria(FAMILIA_A, "Mercado");
+    const id = await limite(MEMBRO_A, { familia: FAMILIA_A, categoria: mercado, mes: "2026-12-01", centavos: 150_000 });
+    await como(ADMIN_B, async () => {
+      expect((await db.query("select id from orcamentos")).rows).toEqual([]);
+      expect((await db.query("update orcamentos set limite_centavos = 1 where id = $1", [id])).affectedRows).toBe(0);
+      expect((await db.query("delete from orcamentos where id = $1", [id])).affectedRows).toBe(0);
+    });
+    await expect(
+      limite(ADMIN_B, { familia: FAMILIA_A, categoria: mercado, mes: "2027-01-01", centavos: 1 }),
+    ).rejects.toThrow(/row-level security/);
+    const trocou = await como(ADMIN_A, () => db.query("update orcamentos set limite_centavos = 180000 where id = $1", [id]));
+    expect(trocou.affectedRows).toBe(1);
+    await db.exec("delete from orcamentos");
+  });
+
+  it("só categoria de despesa, da própria família (FK composta com o tipo)", async () => {
+    await expect(
+      limite(ADMIN_A, { familia: FAMILIA_A, categoria: await categoria(FAMILIA_B, "Mercado"), mes: "2026-12-01", centavos: 1_000 }),
+    ).rejects.toThrow(/foreign key/);
+    await expect(
+      limite(ADMIN_A, { familia: FAMILIA_A, categoria: await categoria(FAMILIA_A, "Salário"), mes: "2026-12-01", centavos: 1_000 }),
+    ).rejects.toThrow(/foreign key/);
+  });
+
+  it("um limite por categoria e mês; o mês é o primeiro dia; valor de 1 centavo a R$ 10 milhões, ou nulo", async () => {
+    const lazer = await categoria(FAMILIA_A, "Lazer");
+    await limite(ADMIN_A, { familia: FAMILIA_A, categoria: lazer, mes: "2026-12-01", centavos: 40_000 });
+    await expect(
+      limite(MEMBRO_A, { familia: FAMILIA_A, categoria: lazer, mes: "2026-12-01", centavos: 50_000 }),
+    ).rejects.toThrow(/unique|duplicate/);
+    await expect(limite(ADMIN_A, { familia: FAMILIA_A, categoria: lazer, mes: "2027-01-15", centavos: 1 })).rejects.toThrow(
+      /check constraint/,
+    );
+    for (const centavos of [0, -100, 1_000_000_001]) {
+      await expect(limite(ADMIN_A, { familia: FAMILIA_A, categoria: lazer, mes: "2027-02-01", centavos })).rejects.toThrow(
+        /check constraint/,
+      );
+    }
+    // Nulo: de fevereiro em diante, sem limite
+    await limite(ADMIN_A, { familia: FAMILIA_A, categoria: lazer, mes: "2027-02-01", centavos: null });
+    await db.exec("delete from orcamentos");
+  });
+
+  it("o UPDATE só troca o limite: a categoria, o mês, a família e o autor ficam", async () => {
+    const id = await limite(ADMIN_A, {
+      familia: FAMILIA_A,
+      categoria: await categoria(FAMILIA_A, "Transporte"),
+      mes: "2026-12-01",
+      centavos: 60_000,
+    });
+    for (const [coluna, valor] of [
+      ["categoria_id", await categoria(FAMILIA_A, "Lazer")],
+      ["mes", "2027-01-01"],
+      ["familia_id", FAMILIA_B],
+      ["criado_por", MEMBRO_A],
+    ]) {
+      await expect(
+        como(ADMIN_A, () => db.query(`update orcamentos set ${coluna} = $1 where id = $2`, [valor, id])),
+      ).rejects.toThrow(/permission denied/);
+    }
+    await db.exec("delete from orcamentos");
+  });
+});
+
+describe("metas de economia", () => {
+  async function meta(usuario: string, dados: { familia: string; nome: string; desde?: string }): Promise<string> {
+    const { rows } = await como(usuario, () =>
+      db.query<{ id: string }>(
+        `insert into metas (familia_id, nome, alvo_centavos, por_mes_centavos, desde)
+         values ($1, $2, 600000, 50000, coalesce($3::date, privado.mes_de_hoje())) returning id`,
+        [dados.familia, dados.nome, dados.desde ?? null],
+      ),
+    );
+    return rows[0].id;
+  }
+
+  async function guardar(usuario: string, dados: { familia: string; meta: string; centavos: number }) {
+    return como(usuario, () =>
+      db.query<{ id: string }>(
+        `insert into movimentos_das_metas (familia_id, meta_id, data, valor_centavos)
+         values ($1, $2, current_date, $3) returning id`,
+        [dados.familia, dados.meta, dados.centavos],
+      ),
+    );
+  }
+
+  it("sem o app dizer, a meta entra no plano no mês de hoje (São Paulo)", async () => {
+    const { rows } = await como(ADMIN_A, () =>
+      db.query<{ desde: string; hoje: string }>(
+        `insert into metas (familia_id, nome, alvo_centavos, por_mes_centavos)
+         values ($1, 'viagem', 600000, 50000) returning desde::text, privado.mes_de_hoje()::text as hoje`,
+        [FAMILIA_A],
+      ),
+    );
+    expect(rows[0].desde).toBe(rows[0].hoje);
+    await expect(meta(ADMIN_A, { familia: FAMILIA_A, nome: "torta", desde: "2026-12-05" })).rejects.toThrow(/check constraint/);
+    await db.exec("delete from metas");
+  });
+
+  it("cada família vê e mexe só nas próprias metas e no que foi guardado nelas", async () => {
+    const viagem = await meta(MEMBRO_A, { familia: FAMILIA_A, nome: "viagem" });
+    const { rows } = await guardar(MEMBRO_A, { familia: FAMILIA_A, meta: viagem, centavos: 50_000 });
+    await como(ADMIN_B, async () => {
+      expect((await db.query("select id from metas")).rows).toEqual([]);
+      expect((await db.query("select id from movimentos_das_metas")).rows).toEqual([]);
+      expect((await db.query("update metas set alvo_centavos = 1 where id = $1", [viagem])).affectedRows).toBe(0);
+      expect((await db.query("delete from movimentos_das_metas where id = $1", [rows[0].id])).affectedRows).toBe(0);
+    });
+    // Nem guardar na meta dos outros, pela própria família (FK composta) ou pela dela (RLS)
+    await expect(guardar(ADMIN_B, { familia: FAMILIA_B, meta: viagem, centavos: 100 })).rejects.toThrow(/foreign key/);
+    await expect(guardar(ADMIN_B, { familia: FAMILIA_A, meta: viagem, centavos: 100 })).rejects.toThrow(
+      /row-level security/,
+    );
+    await db.exec("delete from metas");
+  });
+
+  it("um nome por família; guardar ou tirar, nunca zero; o movimento não se altera, só se exclui", async () => {
+    const reserva = await meta(ADMIN_A, { familia: FAMILIA_A, nome: "reserva" });
+    await expect(meta(MEMBRO_A, { familia: FAMILIA_A, nome: "reserva" })).rejects.toThrow(/unique|duplicate/);
+    await guardar(ADMIN_A, { familia: FAMILIA_A, meta: reserva, centavos: 30_000 });
+    const tirou = await guardar(ADMIN_A, { familia: FAMILIA_A, meta: reserva, centavos: -10_000 });
+    await expect(guardar(ADMIN_A, { familia: FAMILIA_A, meta: reserva, centavos: 0 })).rejects.toThrow(/check constraint/);
+    await expect(
+      como(ADMIN_A, () => db.query("update movimentos_das_metas set valor_centavos = 1 where id = $1", [tirou.rows[0].id])),
+    ).rejects.toThrow(/permission denied/);
+    const excluiu = await como(MEMBRO_A, () =>
+      db.query("delete from movimentos_das_metas where id = $1", [tirou.rows[0].id]),
+    );
+    expect(excluiu.affectedRows).toBe(1);
+    // Da meta, muda o nome, o alvo e o por mês; o "desde", a família e o autor, não
+    const mudou = await como(MEMBRO_A, () =>
+      db.query("update metas set nome = 'reserva de emergência', alvo_centavos = 2000000, por_mes_centavos = 30000 where id = $1", [reserva]),
+    );
+    expect(mudou.affectedRows).toBe(1);
+    for (const coluna of ["desde", "familia_id", "criado_por"]) {
+      await expect(
+        como(ADMIN_A, () => db.query(`update metas set ${coluna} = ${coluna} where id = $1`, [reserva])),
+      ).rejects.toThrow(/permission denied/);
+    }
+    await db.exec("delete from metas");
+  });
+
+  it("excluir a meta leva o que foi guardado nela; apagar a família leva tudo", async () => {
+    const viagem = await meta(ADMIN_A, { familia: FAMILIA_A, nome: "viagem" });
+    await guardar(ADMIN_A, { familia: FAMILIA_A, meta: viagem, centavos: 50_000 });
+    await como(MEMBRO_A, () => db.query("delete from metas where id = $1", [viagem]));
+    expect((await db.query("select 1 from movimentos_das_metas where meta_id = $1", [viagem])).rows).toEqual([]);
+
+    const FAMILIA_D = "f000000d-0000-4000-8000-000000000000";
+    await db.query("insert into familias (id, nome) values ($1, 'Família D')", [FAMILIA_D]);
+    const { rows } = await db.query<{ id: string }>(
+      "insert into metas (familia_id, nome, alvo_centavos, por_mes_centavos) values ($1, 'carro', 1000000, 100000) returning id",
+      [FAMILIA_D],
+    );
+    await db.query(
+      "insert into movimentos_das_metas (familia_id, meta_id, data, valor_centavos) values ($1, $2, current_date, 100000)",
+      [FAMILIA_D, rows[0].id],
+    );
+    await db.query(
+      `insert into orcamentos (familia_id, categoria_id, mes, limite_centavos)
+       select $1, id, '2026-12-01', 100000 from categorias where familia_id = $1 and nome = 'Mercado'`,
+      [FAMILIA_D],
+    );
+    await db.query("delete from familias where id = $1", [FAMILIA_D]);
+    for (const tabela of ["orcamentos", "metas", "movimentos_das_metas"]) {
+      const { rows: sobrou } = await db.query(`select 1 from ${tabela} where familia_id = $1`, [FAMILIA_D]);
+      expect(sobrou, tabela).toEqual([]);
+    }
   });
 });

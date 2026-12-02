@@ -1,4 +1,16 @@
-import type { Categoria, Conta, Convite, Familia, Lancamento, Membro, Recorrencia, Regra } from "./repositorio";
+import type {
+  Categoria,
+  Conta,
+  Convite,
+  Familia,
+  Lancamento,
+  Membro,
+  Meta,
+  MovimentoDaMeta,
+  Orcamento,
+  Recorrencia,
+  Regra,
+} from "./repositorio";
 
 // O formato em que a demo guarda tudo no localStorage. Mudou o formato de um
 // jeito que o antigo não serve mais? Sobe a versão, e quem tinha o antigo
@@ -10,7 +22,9 @@ import type { Categoria, Conta, Convite, Familia, Lancamento, Membro, Recorrenci
 // previstos do mês.
 // 4: as parcelas (Etapa 11). Todo lançamento guardado diz se é parcela, e a
 // família de exemplo ganhou compras parceladas no cartão.
-export const VERSAO_DEMO = 4;
+// 5: o orçamento e as metas (Etapa 12). A família de exemplo ganhou os
+// limites das categorias e duas metas, com o que já guardou nelas.
+export const VERSAO_DEMO = 5;
 
 export interface LancamentoGuardado extends Lancamento {
   /** Ordem de criação: desempata lançamentos do mesmo dia. */
@@ -36,4 +50,8 @@ export interface EstadoDemo {
   convites: Convite[];
   regras: Regra[];
   recorrencias: RecorrenciaGuardada[];
+  orcamentos: Orcamento[];
+  metas: Meta[];
+  /** Na ordem em que foram feitos: no mesmo dia, o último é o mais recente. */
+  movimentosDasMetas: MovimentoDaMeta[];
 }

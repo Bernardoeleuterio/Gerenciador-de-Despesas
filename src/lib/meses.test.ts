@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mesAnterior, mesDe, mesSeguinte } from "./meses";
+import { diasNoMes, mesAnterior, mesDe, mesSeguinte } from "./meses";
 
 describe("meses", () => {
   it("o mês de um dia", () => {
@@ -19,5 +19,11 @@ describe("meses", () => {
     expect(mes).toBe("2024-05");
     for (let i = 0; i < 30; i++) mes = mesSeguinte(mes);
     expect(mes).toBe("2026-11");
+  });
+
+  it("quantos dias o mês tem, com fevereiro de ano bissexto", () => {
+    expect(["2026-01", "2026-02", "2026-04", "2028-02", "2100-02", "2000-02"].map(diasNoMes)).toEqual([
+      31, 28, 30, 29, 28, 29,
+    ]);
   });
 });

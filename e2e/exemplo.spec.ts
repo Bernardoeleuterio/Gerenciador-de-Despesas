@@ -1,4 +1,6 @@
 import { devices, expect, test, type Page } from "@playwright/test";
+import { familiaDeExemplo } from "../src/lib/dados/exemplo";
+import { formatarReais } from "../src/lib/formato";
 import { ENDERECO_DA_DEMO, visitanteQueJaEntrou } from "./visitante";
 
 /**
@@ -17,6 +19,20 @@ async function totalDoMes(page: Page): Promise<number> {
   await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
   const texto = await page.getByRole("region", { name: "Gasto no mês" }).getByText(/^R\$/).first().innerText();
   return Number(texto.replace(/[^\d,]/g, "").replace(",", ""));
+}
+
+/** O gasto pago de uma categoria do exemplo no mês: a conta feita fora da tela, para conferir a tela. */
+function gastoDoExemplo(nome: string, mes: string): number {
+  const exemplo = familiaDeExemplo("2026-11-28");
+  const categoriaId = exemplo.categorias.find((categoria) => categoria.nome === nome)!.id;
+  return exemplo.lancamentos
+    .filter((l) => l.categoriaId === categoriaId && l.status === "pago" && l.tipo === "despesa" && l.data.startsWith(mes))
+    .reduce((total, l) => total + l.valorCentavos, 0);
+}
+
+/** Como a tela escreve o valor (sem o espaço que não quebra, para comparar com o texto). */
+function reaisNaTela(centavos: number): string {
+  return formatarReais(centavos).replace(/\u00a0/g, " ");
 }
 
 /** "R$ 1.234,56" → 123456 */
@@ -102,6 +118,43 @@ test("Cartões: a fatura de cada mês é a soma das compras dela, e as parcelas 
   // A fatura de fevereiro de 2027 ainda tem parcelas de compras feitas antes de hoje
   await expect(page.getByRole("heading", { level: 2, name: "Faturas de fevereiro de 2027" })).toBeVisible();
   await expect(cartao.getByRole("listitem").filter({ hasText: /\d+\/\d+/ }).first()).toBeVisible();
+});
+
+test("Orçamento: a renda com destino fecha a conta, cada categoria mostra o gasto do mês, e as metas andam", async ({
+  page,
+}) => {
+  await abrir(page);
+  await page.getByRole("link", { name: "Orçamento", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 2, name: "Novembro de 2026" })).toBeVisible();
+
+  // Renda com destino: renda − limites − metas = sem destino
+  const renda = page.getByRole("region", { name: "Renda com destino" });
+  expect(await renda.getByRole("term").allInnerTexts()).toEqual(["Renda do mês", "Limites das categorias", "Metas", "Sem destino"]);
+  const [entra, limites, metas, semDestino] = (await renda.getByRole("definition").allInnerTexts()).map(centavos);
+  expect(entra).toBeGreaterThanOrEqual(720_000);
+  expect([limites, metas]).toEqual([650_000, 50_000]);
+  expect(semDestino).toBe(entra - limites - metas);
+
+  // Cada categoria com limite mostra o gasto do mês dela, o mesmo dos lançamentos do exemplo
+  const categorias = page.getByRole("region", { name: "Limites das categorias" });
+  for (const nome of ["Moradia", "Mercado", "Transporte"]) {
+    await expect(categorias.getByRole("button", { name: new RegExp(`^${nome}`) }), nome).toContainText(
+      reaisNaTela(gastoDoExemplo(nome, "2026-11")),
+    );
+  }
+  // O mercado subiu em setembro: em agosto, o limite era o de antes
+  await expect(categorias.getByRole("button", { name: /^Mercado/ })).toContainText("de R$ 1.900,00");
+  for (let vez = 0; vez < 3; vez++) await page.getByRole("button", { name: "Mês anterior" }).click();
+  await expect(page.getByRole("heading", { level: 2, name: "Agosto de 2026" })).toBeVisible();
+  await expect(categorias.getByRole("button", { name: /^Mercado/ })).toContainText("de R$ 1.700,00");
+
+  // As metas: o que já foi guardado, e o de novembro em dia
+  await page.getByRole("button", { name: "Voltar para novembro" }).click();
+  const reserva = page.getByRole("article", { name: "Reserva de emergência" });
+  // Os R$ 4.500 que já tinha, e R$ 200 por mês de junho a novembro
+  await expect(reserva).toContainText("R$ 5.700,00 de R$ 20.000,00");
+  await expect(reserva).toContainText("Em novembro: guardou R$ 200,00 de R$ 200,00.");
+  await expect(page.getByRole("article", { name: "Viagem de férias" })).toContainText("de R$ 6.000,00");
 });
 
 test("Restaurar dados de exemplo volta tudo ao começo; Desfazer devolve o que se fez", async ({ page }) => {

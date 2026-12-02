@@ -2,10 +2,13 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
+import { AvisoDesfazer, type Aviso } from "@/componentes/aviso-desfazer";
 import { AvisoSemFamilia } from "@/componentes/aviso-sem-familia";
 import { BotaoSair } from "@/componentes/botao-sair";
 import { mensagemDoErro, semFamilia } from "@/componentes/erros";
 import { botaoDiscreto } from "@/componentes/estilos";
+import { fraseDoAlerta } from "@/componentes/orcamento";
+import { SetaDoMes } from "@/componentes/seta-do-mes";
 import {
   obterRepositorio,
   restaurarDadosDeExemplo,
@@ -17,6 +20,8 @@ import {
   type Lancamento,
   type Membro,
   type NovoLancamento,
+  type Orcamento,
+  type Recorrencia,
   type Regra,
   type TipoLancamento,
 } from "@/lib/dados";
@@ -25,12 +30,13 @@ import { comMaiuscula, formatarReais, nomeDoMes } from "@/lib/formato";
 import { hojeEmSaoPaulo } from "@/lib/lancamento-rapido";
 import { mesAnterior, mesDe, mesSeguinte } from "@/lib/meses";
 import { MODO } from "@/lib/modo";
-import { AvisoDesfazer, type Aviso } from "./aviso-desfazer";
+import { alertaDoOrcamento, limitesNoMes } from "@/lib/orcamento";
 import { ContasDoMes } from "./contas-do-mes";
 import { Doca } from "./doca";
 import { EditarLancamento } from "./editar-lancamento";
 import { colocarNaLista, comoEra } from "./lista";
 import { ListaDoMes } from "./lista-do-mes";
+import { OrcamentoDoMes } from "./orcamento-do-mes";
 import { ResumoDoMes } from "./resumo-do-mes";
 
 interface Dados {
@@ -41,6 +47,10 @@ interface Dados {
   categorias: Categoria[];
   contas: Conta[];
   regras: Regra[];
+  /** Os limites das categorias, de todos os meses. */
+  orcamentos: Orcamento[];
+  /** As contas fixas: o ritmo do orçamento conta cada uma inteira, a partir do vencimento. */
+  recorrencias: Recorrencia[];
   /** A última conta usada neste aparelho: a conta de sempre. */
   contaPadraoId: string | null;
   /** O mês na tela, `AAAA-MM`. */
@@ -128,6 +138,25 @@ function comoEraACompra(original: Lancamento, mudancas: AlteracaoDasParcelas): A
 }
 
 /**
+ * O aviso do orçamento de uma mudança no mês: a categoria que, com ela, chegou
+ * a 80% do limite ou passou dele. Sem nada disso, nada.
+ */
+function avisoDoOrcamento(
+  antes: readonly Lancamento[],
+  depois: readonly Lancamento[],
+  mes: string,
+  dados: Pick<Dados, "orcamentos" | "categorias">,
+): Aviso["alerta"] {
+  const alerta = alertaDoOrcamento(antes, depois, limitesNoMes(dados.orcamentos, mes));
+  if (!alerta) return undefined;
+  const nome = dados.categorias.find((categoria) => categoria.id === alerta.categoriaId)?.nome ?? "A categoria";
+  return {
+    situacao: alerta.situacao,
+    texto: fraseDoAlerta(nome, alerta.gastoCentavos, alerta.limiteCentavos, alerta.situacao),
+  };
+}
+
+/**
  * As contas fixas do mês aparecem sozinhas: a primeira abertura do app no mês
  * cria os previstos. Se não der (sem rede), a tela abre mesmo assim, e a
  * próxima abertura tenta de novo.
@@ -145,13 +174,15 @@ async function carregar(): Promise<Dados> {
   const hoje = hojeEmSaoPaulo();
   const mes = mesDe(hoje);
   await gerarPrevistos();
-  const [familia, eu, membros, categorias, contas, regras, lancamentos] = await Promise.all([
+  const [familia, eu, membros, categorias, contas, regras, orcamentos, recorrencias, lancamentos] = await Promise.all([
     repo.familia(),
     repo.euMesmo(),
     repo.membros(),
     repo.categorias(),
     repo.contas(),
     repo.regras(),
+    repo.orcamentos(),
+    repo.recorrencias(),
     repo.lancamentosDoMes(mes),
   ]);
   const ultima = lerUltimaConta();
@@ -163,28 +194,13 @@ async function carregar(): Promise<Dados> {
     categorias,
     contas,
     regras,
+    orcamentos,
+    recorrencias,
     contaPadraoId: contas.some((conta) => conta.id === ultima) ? ultima : null,
     mes,
     lancamentos,
     buscando: false,
   };
-}
-
-function Seta(props: { direcao: "anterior" | "seguinte"; disabled?: boolean; onClick: () => void }) {
-  const anterior = props.direcao === "anterior";
-  return (
-    <button
-      type="button"
-      aria-label={anterior ? "Mês anterior" : "Próximo mês"}
-      disabled={props.disabled}
-      onClick={props.onClick}
-      className={`${botaoDiscreto} size-11 px-0`}
-    >
-      <svg aria-hidden viewBox="0 0 20 20" className="size-5" fill="none" stroke="currentColor" strokeWidth="2">
-        <path d={anterior ? "M12.5 4.5 7 10l5.5 5.5" : "M7.5 4.5 13 10l-5.5 5.5"} strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
-    </button>
-  );
 }
 
 /** A tela do dia a dia: o mês em números, a lista dia a dia e o campo de lançamento embaixo. */
@@ -196,6 +212,11 @@ export function TelaInicial() {
   // Cada mudança feita nesta tela conta uma versão: uma busca que começou antes
   // dela chega com a lista velha, e é refeita
   const versao = useRef(0);
+  // O que está na tela agora, para quem salva comparar o mês antes e depois (o aviso do orçamento)
+  const dadosNaTela = useRef<Dados | null>(null);
+  useEffect(() => {
+    dadosNaTela.current = estado.tipo === "pronto" ? estado.dados : null;
+  });
 
   useEffect(() => {
     let ativo = true;
@@ -388,6 +409,42 @@ export function TelaInicial() {
 
   const mesNaTela = estado.tipo === "pronto" ? estado.dados.mes : null;
 
+  /**
+   * O aviso do orçamento do que acabou de entrar no mês `mes`. É o da tela? A
+   * conta sai da lista dela. É outro (o "ontem" do dia 1º)? Busca o mês.
+   */
+  const alertaDoQueEntrou = useCallback(async (novos: Lancamento[], mes: string): Promise<Aviso["alerta"]> => {
+    const atual = dadosNaTela.current;
+    if (!atual || limitesNoMes(atual.orcamentos, mes).size === 0) return undefined;
+    const ids = new Set(novos.map((lancamento) => lancamento.id));
+    try {
+      const depois =
+        mes === atual.mes
+          ? colocarVariasNaLista(atual.lancamentos, novos, mes)
+          : await (await obterRepositorio()).lancamentosDoMes(mes);
+      return avisoDoOrcamento(
+        depois.filter((lancamento) => !ids.has(lancamento.id)),
+        depois,
+        mes,
+        atual,
+      );
+    } catch {
+      return undefined; // sem rede para conferir: fica sem o aviso, e o gasto está salvo
+    }
+  }, []);
+
+  /** O aviso do orçamento de uma mudança no mês da tela (editar, marcar como paga). */
+  const alertaNaTela = useCallback((alterados: Lancamento[]): Aviso["alerta"] => {
+    const atual = dadosNaTela.current;
+    if (!atual) return undefined;
+    return avisoDoOrcamento(
+      atual.lancamentos,
+      colocarVariasNaLista(atual.lancamentos, alterados, atual.mes),
+      atual.mes,
+      atual,
+    );
+  }, []);
+
   const salvar = useCallback(
     async (novo: NovoLancamento, parcelas: number) => {
       // A conta de sempre é a de onde sai o dinheiro: a de uma receita não conta
@@ -400,6 +457,7 @@ export function TelaInicial() {
         const criadas = await (await obterRepositorio()).criarParcelas(
           divididas.map((parcela) => ({ ...novo, valorCentavos: parcela.valorCentavos, data: parcela.data })),
         );
+        const alerta = await alertaDoQueEntrou([criadas[0]], mesDe(criadas[0].data));
         mudarAqui((dados) => ({
           ...dados,
           contaPadraoId: contaDeGasto ?? dados.contaPadraoId,
@@ -412,11 +470,13 @@ export function TelaInicial() {
           chave: criadas[0].id,
           texto: mes === mesNaTela ? `Compra salva em ${quanto}.` : `Compra salva em ${quanto}, a partir de ${nomeDoMes(mes)}.`,
           desfazer: () => void desfazerCompra(criadas),
+          alerta,
         });
         return;
       }
 
       const criado = await (await obterRepositorio()).criarLancamento(novo);
+      const alerta = await alertaDoQueEntrou([criado], mesDe(criado.data));
       mudarAqui((dados) => ({
         ...dados,
         contaPadraoId: contaDeGasto ?? dados.contaPadraoId,
@@ -429,9 +489,10 @@ export function TelaInicial() {
         chave: criado.id,
         texto: mes === mesNaTela ? `${salvo}.` : `${salvo} em ${nomeDoMes(mes)}.`,
         desfazer: () => void desfazerCriacao(criado),
+        alerta,
       });
     },
-    [mudarAqui, mesNaTela, desfazerCriacao, desfazerCompra],
+    [mudarAqui, mesNaTela, desfazerCriacao, desfazerCompra, alertaDoQueEntrou],
   );
 
   const desfazerAlteracaoDaCompra = useCallback(
@@ -460,6 +521,7 @@ export function TelaInicial() {
       const repo = await obterRepositorio();
       const parcelas = await repo.alterarParcelas(original.parcela!.parcelamentoId, daCompra);
       const desta = Object.keys(mudancas).length > 0 ? [await repo.alterarLancamento(original.id, mudancas)] : [];
+      const alerta = alertaNaTela([...parcelas, ...desta]);
       mudarAqui((dados) => ({
         ...dados,
         lancamentos: colocarVariasNaLista(dados.lancamentos, [...parcelas, ...desta], dados.mes),
@@ -470,9 +532,10 @@ export function TelaInicial() {
         chave: `${original.id}-${Date.now()}`,
         texto: `Alteração salva nas ${parcelas.length} parcelas.`,
         desfazer: () => void desfazerAlteracaoDaCompra(original, mudancas, daCompra),
+        alerta,
       });
     },
-    [mudarAqui, desfazerAlteracaoDaCompra],
+    [mudarAqui, desfazerAlteracaoDaCompra, alertaNaTela],
   );
 
   const alterar = useCallback(
@@ -481,6 +544,7 @@ export function TelaInicial() {
         return alterarCompra(original, mudancas, daCompra);
       }
       const alterado = await (await obterRepositorio()).alterarLancamento(original.id, mudancas);
+      const alerta = alertaNaTela([alterado]);
       mudarAqui((dados) => ({ ...dados, lancamentos: colocarNaLista(dados.lancamentos, alterado, dados.mes) }));
       setEditando(null);
       setRecente(alterado.id);
@@ -498,9 +562,10 @@ export function TelaInicial() {
             ? "Alteração salva."
             : `${movido} para ${nomeDoMes(mes)}.`,
         desfazer: () => void desfazerAlteracao(original, mudancas),
+        alerta,
       });
     },
-    [mudarAqui, desfazerAlteracao, alterarCompra],
+    [mudarAqui, desfazerAlteracao, alterarCompra, alertaNaTela],
   );
 
   const excluir = useCallback(
@@ -621,11 +686,14 @@ export function TelaInicial() {
         </div>
         {/* Numa linha só dela: cabe no celular estreito e ainda tem lugar para as telas que vêm */}
         <nav className="-mx-3 flex flex-wrap items-center gap-1" aria-label="Menu">
-          <Link href="/cartoes" className={botaoDiscreto}>
-            Cartões
+          <Link href="/orcamento" className={botaoDiscreto}>
+            Orçamento
           </Link>
           <Link href="/contas-fixas" className={botaoDiscreto}>
             Contas fixas
+          </Link>
+          <Link href="/cartoes" className={botaoDiscreto}>
+            Cartões
           </Link>
           <Link href="/membros" className={botaoDiscreto}>
             Membros
@@ -636,9 +704,9 @@ export function TelaInicial() {
             {comMaiuscula(nomeDoMes(dados.mes))}
           </h1>
           <div className="-mr-3 flex shrink-0 items-center">
-            <Seta direcao="anterior" onClick={() => irParaMes(dados.mes, mesAnterior(dados.mes))} />
+            <SetaDoMes direcao="anterior" onClick={() => irParaMes(dados.mes, mesAnterior(dados.mes))} />
             {/* Gasto não tem data no futuro: o mês de hoje é o último */}
-            <Seta
+            <SetaDoMes
               direcao="seguinte"
               disabled={dados.mes >= mesDeHoje}
               onClick={() => irParaMes(dados.mes, mesSeguinte(dados.mes))}
@@ -669,14 +737,24 @@ export function TelaInicial() {
             categorias={dados.categorias}
             membros={dados.membros}
             entre={
-              previstos.length > 0 && (
-                <ContasDoMes
-                  previstos={previstos}
+              <>
+                {previstos.length > 0 && (
+                  <ContasDoMes
+                    previstos={previstos}
+                    categorias={dados.categorias}
+                    hoje={dados.hoje}
+                    onAbrir={setEditando}
+                  />
+                )}
+                <OrcamentoDoMes
+                  lancamentos={dados.lancamentos}
+                  orcamentos={dados.orcamentos}
+                  recorrencias={dados.recorrencias}
                   categorias={dados.categorias}
+                  mes={dados.mes}
                   hoje={dados.hoje}
-                  onAbrir={setEditando}
                 />
-              )
+              </>
             }
           />
           <ListaDoMes
