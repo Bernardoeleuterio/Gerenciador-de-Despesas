@@ -754,6 +754,9 @@ export function TelaInicial() {
           <Link href="/telegram" className={botaoDiscreto}>
             Telegram
           </Link>
+          <Link href="/importar" className={botaoDiscreto}>
+            Importar
+          </Link>
         </nav>
         <div className="flex items-center justify-between gap-2">
           <h1 aria-live="polite" className="text-2xl font-semibold tracking-tight">
