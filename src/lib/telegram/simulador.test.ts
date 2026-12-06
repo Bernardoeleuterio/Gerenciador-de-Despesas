@@ -3,6 +3,7 @@ import { RepositorioDemo } from "@/lib/dados/demo";
 import { AJUDA, DESCARTADA, NAO_E_SUA } from "./mensagens";
 import {
   BOAS_VINDAS_GRUPO,
+  EXEMPLOS_AUDIO_DEMO,
   criarSimuladorDoBot,
   resumirLancadosPeloBot,
   type EstadoDoSimulador,
@@ -160,5 +161,25 @@ describe("bot simulado na demo", () => {
       parcelas: 1,
       data: "2026-12-02",
     });
+  });
+
+  it("frase solta gravada e áudio simulado passam pelo mesmo fluxo com confirmação ✅", async () => {
+    const textoLivre = await simulador.enviar("paguei 89 e 90 de luz ontem no pix");
+    const msgTexto = ultimaDoBot(textoLivre);
+    expect(msgTexto.texto).toContain("💸 R$ 89,90 · Contas da casa");
+    expect(msgTexto.texto).toContain("📅 ontem");
+    expect(msgTexto.texto).toContain("💳 Pix / débito");
+    expect(await repo.lancamentosDoMes("2026-12")).toEqual([]);
+
+    await simulador.apertarBotao(msgTexto.id, msgTexto.botoes![0][0].dados);
+    expect(await repo.lancamentosDoMes("2026-12")).toHaveLength(1);
+
+    const audio = await simulador.enviarAudio(EXEMPLOS_AUDIO_DEMO[1]);
+    const msgAudio = ultimaDoBot(audio);
+    expect(msgAudio.texto).toContain('🎤 "comprei remédio na farmácia por trinta e dois e noventa"');
+    expect(msgAudio.texto).toContain("💸 R$ 32,90 · Saúde");
+
+    await simulador.apertarBotao(msgAudio.id, msgAudio.botoes![0][0].dados);
+    expect(await repo.lancamentosDoMes("2026-12")).toHaveLength(2);
   });
 });

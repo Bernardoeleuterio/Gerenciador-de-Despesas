@@ -1,8 +1,15 @@
 import type { Lancamento, NovoLancamento, Repositorio, TipoLancamento } from "@/lib/dados";
+import {
+  EXEMPLOS_AUDIO_DEMO,
+  criarInterpretadorDemo,
+  type AudioSimuladoDemo,
+} from "@/lib/llm/exemplos-demo";
 import { resumir } from "@/lib/resumo";
 import { tratarAtualizacao } from "./bot";
 import { AJUDA } from "./mensagens";
 import type { ApiDoTelegram, BancoDoBot, Botao, ContextoDoBot, LinhaDoBot, UsuarioDoTelegram } from "./tipos";
+
+export { EXEMPLOS_AUDIO_DEMO };
 
 /** As duas conversas do simulador: a privada com o bot e o grupo da família. */
 export type TipoDeChatSimulado = "private" | "group";
@@ -32,7 +39,12 @@ export const BOAS_VINDAS_GRUPO =
 
 /** Frases prontas para o visitante experimentar o bot com um toque. */
 export const EXEMPLOS_DO_BOT: Record<TipoDeChatSimulado, readonly string[]> = {
-  private: ["50 ifood", "600 geladeira 10x cartão", "+3500 salário", "120 restaurante #viagem-praia"],
+  private: [
+    "50 ifood",
+    "600 geladeira 10x cartão",
+    "paguei 89 e 90 de luz ontem no pix",
+    "gastei oitenta reais no mercado hoje",
+  ],
   group: ["chego em 10 minutos", "50 ifood", "ifood 30", "+3500 salário"],
 };
 
@@ -67,6 +79,7 @@ function paraNovoLancamento(linha: LinhaDoBot): NovoLancamento {
 export interface SimuladorDoBot {
   estado(): EstadoDoSimulador;
   enviar(texto: string, chat?: TipoDeChatSimulado): Promise<EstadoDoSimulador>;
+  enviarAudio(audio: AudioSimuladoDemo, chat?: TipoDeChatSimulado): Promise<EstadoDoSimulador>;
   apertarBotao(mensagemId: number, dados: string, chat?: TipoDeChatSimulado): Promise<EstadoDoSimulador>;
 }
 
@@ -163,6 +176,15 @@ export function criarSimuladorDoBot(
   const previas = new Map<string, LinhaDoBot[]>();
   const emConfirmacao = new Set<string>();
   const janelas = new Map<string, number[]>();
+  const audiosEmMemoria = new Map<string, string>();
+  const llmDemo = criarInterpretadorDemo();
+  const llm = {
+    interpretarTexto: llmDemo.interpretarTexto,
+    async transcreverAudio(audio: { dados: Uint8Array; mimeType: string }): Promise<string | null> {
+      const texto = new TextDecoder().decode(audio.dados).trim();
+      return texto || null;
+    },
+  };
 
   const banco: BancoDoBot = {
     async permitir(chave, limite, janelaSegundos) {
@@ -255,6 +277,12 @@ export function criarSimuladorDoBot(
     async responderBotao(_id, texto) {
       ultimoAviso = texto ?? null;
     },
+
+    async baixarArquivo(fileId, mimePadrao = "audio/ogg") {
+      const transcricao = audiosEmMemoria.get(fileId);
+      if (!transcricao) return null;
+      return { dados: new TextEncoder().encode(transcricao), mimeType: mimePadrao };
+    },
   };
 
   function snapshot(): EstadoDoSimulador {
@@ -284,7 +312,28 @@ export function criarSimuladorDoBot(
             text: limpo,
           },
         },
-        { banco, telegram, agora },
+        { banco, telegram, llm, agora },
+      );
+      return snapshot();
+    },
+
+    async enviarAudio(audio, chat = "private") {
+      ultimoAviso = null;
+      const id = proximoId++;
+      const fileId = `demo-audio-${id}`;
+      audiosEmMemoria.set(fileId, audio.transcricao);
+      mensagens = [...mensagens, { id, chat, autor: "visitante", texto: `🎤 Mensagem de voz (${audio.duracaoSegundos}s)` }];
+      await tratarAtualizacao(
+        {
+          update_id: id,
+          message: {
+            message_id: id,
+            from: VISITANTE_TELEGRAM,
+            chat: { id: ID_CHAT[chat], type: chat },
+            voice: { file_id: fileId, duration: audio.duracaoSegundos, mime_type: "audio/ogg" },
+          },
+        },
+        { banco, telegram, llm, agora },
       );
       return snapshot();
     },

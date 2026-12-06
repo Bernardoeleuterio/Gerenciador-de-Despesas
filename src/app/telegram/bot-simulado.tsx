@@ -7,6 +7,7 @@ import { obterRepositorio, type Categoria } from "@/lib/dados";
 import { formatarReais, nomeDoDia } from "@/lib/formato";
 import { hojeEmSaoPaulo } from "@/lib/lancamento-rapido/datas";
 import {
+  EXEMPLOS_AUDIO_DEMO,
   EXEMPLOS_DO_BOT,
   criarSimuladorDoBot,
   resumirLancadosPeloBot,
@@ -14,6 +15,7 @@ import {
   type SimuladorDoBot,
   type TipoDeChatSimulado,
 } from "@/lib/telegram/simulador";
+import type { AudioSimuladoDemo } from "@/lib/llm/exemplos-demo";
 
 const CHATS: { tipo: TipoDeChatSimulado; nome: string }[] = [
   { tipo: "private", nome: "Privado" },
@@ -62,6 +64,17 @@ export function BotSimulado({ categorias }: { categorias: Categoria[] }) {
     setTexto("");
     try {
       setEstado(await simulador.enviar(conteudo, chat));
+    } finally {
+      setOcupado(false);
+    }
+  }
+
+  async function mandarAudio(audio: AudioSimuladoDemo) {
+    const simulador = simuladorRef.current;
+    if (!simulador || ocupado) return;
+    setOcupado(true);
+    try {
+      setEstado(await simulador.enviarAudio(audio, chat));
     } finally {
       setOcupado(false);
     }
@@ -182,7 +195,26 @@ export function BotSimulado({ categorias }: { categorias: Categoria[] }) {
               {exemplo}
             </button>
           ))}
+          {chat === "private" &&
+            EXEMPLOS_AUDIO_DEMO.map((audio) => (
+              <button
+                key={audio.rotulo}
+                type="button"
+                disabled={ocupado}
+                onClick={() => void mandarAudio(audio)}
+                className="cursor-pointer rounded-full border border-emerald-200 bg-emerald-50/70 px-2.5 py-1 text-xs text-emerald-900 hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-200 dark:hover:bg-emerald-900/50"
+              >
+                {audio.rotulo}
+              </button>
+            ))}
         </div>
+
+        {chat === "private" && (
+          <p className="text-xs text-zinc-500">
+            Na demonstração, o LLM fica desligado (sem chave nem custo): as frases soltas e os áudios acima usam
+            respostas gravadas, passando pela mesma validação Zod e confirmação ✅.
+          </p>
+        )}
 
         <form
           className="flex gap-2"

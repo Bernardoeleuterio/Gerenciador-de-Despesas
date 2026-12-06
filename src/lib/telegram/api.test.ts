@@ -54,4 +54,40 @@ describe("a API do Telegram", () => {
     expect((erro as Error).message).toBe("O Telegram recusou o sendMessage (HTTP 403).");
     expect((erro as Error).message).not.toContain(TOKEN);
   });
+
+  it("baixarArquivo busca o caminho via getFile, baixa os bytes e recusa caminho suspeito ou erro sem vazar o token", async () => {
+    const buscar = (async (url: string) => {
+      if (url.endsWith("/getFile")) {
+        return new Response(JSON.stringify({ ok: true, result: { file_path: "voice/audio.oga", file_size: 3 } }), {
+          status: 200,
+        });
+      }
+      return new Response(new Uint8Array([10, 20, 30]), { status: 200 });
+    }) as unknown as typeof fetch;
+
+    const baixado = await apiDoTelegram(TOKEN, buscar).baixarArquivo!("file-1", "audio/ogg");
+    expect(baixado).toEqual({ dados: new Uint8Array([10, 20, 30]), mimeType: "audio/ogg" });
+
+    // Caminho com ".." é recusado
+    const suspeito = (async () =>
+      new Response(JSON.stringify({ ok: true, result: { file_path: "../segredo", file_size: 3 } }), {
+        status: 200,
+      })) as unknown as typeof fetch;
+    expect(await apiDoTelegram(TOKEN, suspeito).baixarArquivo!("file-2")).toBeNull();
+
+    // Erro no download não vaza o token
+    const falha = (async (url: string) => {
+      if (url.endsWith("/getFile")) {
+        return new Response(JSON.stringify({ ok: true, result: { file_path: "voice/audio.oga", file_size: 3 } }), {
+          status: 200,
+        });
+      }
+      return new Response("erro", { status: 500 });
+    }) as unknown as typeof fetch;
+    const erro = await apiDoTelegram(TOKEN, falha)
+      .baixarArquivo!("file-3")
+      .catch((e: Error) => e);
+    expect((erro as Error).message).toBe("O Telegram recusou o download do arquivo (HTTP 500).");
+    expect((erro as Error).message).not.toContain(TOKEN);
+  });
 });

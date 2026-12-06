@@ -17,11 +17,21 @@ export interface ChatDoTelegram {
   type: "private" | "group" | "supergroup" | "channel";
 }
 
+export interface AudioDoTelegram {
+  file_id: string;
+  duration: number;
+  file_size?: number;
+  mime_type?: string;
+}
+
 export interface MensagemDoTelegram {
   message_id: number;
   from?: UsuarioDoTelegram;
   chat: ChatDoTelegram;
   text?: string;
+  voice?: AudioDoTelegram;
+  audio?: AudioDoTelegram;
+  reply_to_message?: { from?: { is_bot?: boolean } };
 }
 
 export interface BotaoApertado {
@@ -53,6 +63,8 @@ export interface ApiDoTelegram {
   editar(chatId: number, mensagemId: number, texto: string, botoes?: Botao[][]): Promise<void>;
   /** O aviso rápido que aparece em cima do chat quando se aperta um botão. */
   responderBotao(id: string, texto?: string): Promise<void>;
+  /** Baixa um arquivo (áudio/voz) do Telegram pelo file_id; null se passar do limite. */
+  baixarArquivo?(fileId: string, mimePadrao?: string): Promise<{ dados: Uint8Array; mimeType: string } | null>;
 }
 
 /** Quem é, no app, o usuário do Telegram — e o que o parser precisa saber da família dele. */

@@ -1,9 +1,14 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CATEGORIAS_PADRAO } from "@/lib/dados/categorias-padrao";
 import type { Catalogo } from "@/lib/lancamento-rapido/interpretar";
+import { CASOS_DO_BENCH } from "@/lib/llm/bench";
+import type { InterpretadorLlm, ResultadoDoLlm } from "@/lib/llm/esquema";
 import { LIMITES, lerComando, tratarAtualizacao } from "./bot";
 import {
   AJUDA,
+  AUDIO_DESLIGADO,
+  AUDIO_GRANDE,
+  AUDIO_NAO_ENTENDI,
   CODIGO_NAO_VALE,
   COMO_LIGAR,
   DESCARTADA,
@@ -433,5 +438,255 @@ describe("lerComando", () => {
     ["/ 50", null],
   ])("%s", (texto, esperado) => {
     expect(lerComando(texto)).toEqual(esperado);
+  });
+});
+
+describe("LLM de fallback para texto livre e áudio (Etapa 18)", () => {
+  beforeEach(async () => {
+    await ligar(ANA, "membro-ana");
+    telegram.enviadas = [];
+    telegram.editadas = [];
+  });
+
+  it("só entra quando o parser não entende: '50 ifood' nunca chama o LLM", async () => {
+    const interpretarTexto = vi.fn<InterpretadorLlm["interpretarTexto"]>();
+    const id = proximoId++;
+    await tratarAtualizacao(
+      { update_id: id, message: { message_id: id, from: ANA, chat: { id: ANA.id, type: "private" }, text: "50 ifood" } },
+      { ...deps(), llm: { interpretarTexto } },
+    );
+    expect(interpretarTexto).not.toHaveBeenCalled();
+    expect(telegram.ultima.texto).toContain("💸 R$ 50,00 · Delivery e restaurantes");
+  });
+
+  it("aceite da Etapa 18: 10 frases soltas viram 10 lançamentos corretos, e nenhum é gravado sem ✅", async () => {
+    const dezFrases = CASOS_DO_BENCH.filter((c) => c.esperado !== null);
+    expect(dezFrases).toHaveLength(10);
+
+    const mapa = new Map<string, ResultadoDoLlm>(
+      dezFrases.map((caso) => [
+        caso.frase,
+        {
+          status: "lancamento",
+          lancamento: {
+            tipo: caso.esperado!.tipo,
+            valorCentavos: caso.esperado!.valorCentavos,
+            descricao: caso.frase.slice(0, 30),
+            data: caso.esperado!.data,
+            categoriaId: idDaCategoria(caso.esperado!.categoria),
+            contaId: null,
+            parcelas: 1,
+            tags: [],
+          },
+        },
+      ]),
+    );
+    const llm: InterpretadorLlm = {
+      interpretarTexto: async (texto) => mapa.get(texto) ?? { status: "nao_entendi" },
+    };
+
+    const enviadas: Enviada[] = [];
+    for (const caso of dezFrases) {
+      const id = proximoId++;
+      await tratarAtualizacao(
+        {
+          update_id: id,
+          message: { message_id: id, from: ANA, chat: { id: ANA.id, type: "private" }, text: caso.frase },
+        },
+        { ...deps(), llm },
+      );
+      enviadas.push(telegram.ultima);
+    }
+
+    // Nenhum dos 10 foi gravado antes da confirmação ✅
+    expect(banco.lancamentos).toEqual([]);
+    expect(enviadas.every((e) => e.botoes?.[0].some((b) => b.texto === "✅ Confirmar"))).toBe(true);
+
+    // Confirmando os 10, entram os 10 com tipo, valor, data e categoria certos
+    for (const enviada of enviadas) {
+      await apertar(ANA, "✅ Confirmar", enviada);
+    }
+    expect(banco.lancamentos).toHaveLength(10);
+    for (let i = 0; i < dezFrases.length; i++) {
+      const esperado = dezFrases[i].esperado!;
+      expect(banco.lancamentos[i]).toMatchObject({
+        tipo: esperado.tipo,
+        valor_centavos: esperado.valorCentavos,
+        data: esperado.data,
+        categoria_id: idDaCategoria(esperado.categoria),
+      });
+    }
+  });
+
+  it("no grupo, conversa comum nunca chama o LLM; responder ao bot chama", async () => {
+    const interpretarTexto = vi.fn<InterpretadorLlm["interpretarTexto"]>().mockResolvedValue({
+      status: "lancamento",
+      lancamento: {
+        tipo: "despesa",
+        valorCentavos: 8_990,
+        descricao: "luz",
+        data: "2026-12-01",
+        categoriaId: idDaCategoria("Contas da casa"),
+        contaId: "conta-pix",
+        parcelas: 1,
+        tags: [],
+      },
+    });
+    const llm: InterpretadorLlm = { interpretarTexto };
+
+    await tratarAtualizacao(
+      {
+        update_id: proximoId++,
+        message: { message_id: proximoId, from: ANA, chat: { id: GRUPO, type: "group" }, text: "chego em 10 minutos" },
+      },
+      { ...deps(), llm },
+    );
+    expect(interpretarTexto).not.toHaveBeenCalled();
+    expect(telegram.enviadas).toEqual([]);
+
+    await tratarAtualizacao(
+      {
+        update_id: proximoId++,
+        message: {
+          message_id: proximoId,
+          from: ANA,
+          chat: { id: GRUPO, type: "group" },
+          text: "paguei 89 e 90 de luz ontem no pix",
+          reply_to_message: { from: { is_bot: true } },
+        },
+      },
+      { ...deps(), llm },
+    );
+    expect(interpretarTexto).toHaveBeenCalledTimes(1);
+    expect(telegram.ultima.texto).toContain("💸 R$ 89,90 · Contas da casa");
+  });
+
+  it("áudio no privado: baixa, transcreve, mostra transcrição na prévia e grava só após ✅", async () => {
+    const baixarArquivo = vi.fn(async () => ({ dados: new Uint8Array([1, 2, 3]), mimeType: "audio/ogg" }));
+    const telegramComDownload: ApiDoTelegram = {
+      enviar: telegram.enviar.bind(telegram),
+      editar: telegram.editar.bind(telegram),
+      responderBotao: telegram.responderBotao.bind(telegram),
+      baixarArquivo,
+    };
+    const llm: InterpretadorLlm = {
+      transcreverAudio: async () => "paguei 89 e 90 de luz ontem no pix",
+      interpretarTexto: async () => ({
+        status: "lancamento",
+        lancamento: {
+          tipo: "despesa",
+          valorCentavos: 8_990,
+          descricao: "luz",
+          data: "2026-12-01",
+          categoriaId: idDaCategoria("Contas da casa"),
+          contaId: "conta-pix",
+          parcelas: 1,
+          tags: [],
+        },
+      }),
+    };
+
+    const id = proximoId++;
+    await tratarAtualizacao(
+      {
+        update_id: id,
+        message: {
+          message_id: id,
+          from: ANA,
+          chat: { id: ANA.id, type: "private" },
+          voice: { file_id: "voz-1", duration: 5, file_size: 12_000, mime_type: "audio/ogg" },
+        },
+      },
+      { ...deps(), telegram: telegramComDownload, llm },
+    );
+
+    expect(baixarArquivo).toHaveBeenCalledWith("voz-1", "audio/ogg");
+    expect(telegram.ultima.texto).toContain('🎤 "paguei 89 e 90 de luz ontem no pix"');
+    expect(telegram.ultima.texto).toContain("Lançar?\n💸 R$ 89,90 · Contas da casa");
+    expect(banco.lancamentos).toEqual([]);
+
+    await apertar(ANA, "✅ Confirmar");
+    expect(banco.lancamentos).toHaveLength(1);
+    expect(telegram.editadas.at(-1)?.texto).toBe(
+      "✅ Lançado\n💸 R$ 89,90 · Contas da casa\n📝 luz\n📅 ontem\n💳 Pix / débito",
+    );
+  });
+
+  it("áudio longo demais, IA desligada, transcrição vazia e áudio no grupo fora de resposta", async () => {
+    const baixarArquivo = vi.fn(async () => ({ dados: new Uint8Array([1, 2]), mimeType: "audio/ogg" }));
+    const telegramComDownload: ApiDoTelegram = {
+      enviar: telegram.enviar.bind(telegram),
+      editar: telegram.editar.bind(telegram),
+      responderBotao: telegram.responderBotao.bind(telegram),
+      baixarArquivo,
+    };
+
+    // Sem IA ligada no servidor
+    await tratarAtualizacao(
+      {
+        update_id: proximoId++,
+        message: {
+          message_id: proximoId,
+          from: ANA,
+          chat: { id: ANA.id, type: "private" },
+          voice: { file_id: "v1", duration: 5 },
+        },
+      },
+      { ...deps(), telegram: telegramComDownload },
+    );
+    expect(telegram.ultima.texto).toBe(AUDIO_DESLIGADO);
+
+    // Áudio > 60s é recusado antes de baixar
+    const llmVazio: InterpretadorLlm = {
+      interpretarTexto: async () => ({ status: "nao_entendi" }),
+      transcreverAudio: async () => null,
+    };
+    await tratarAtualizacao(
+      {
+        update_id: proximoId++,
+        message: {
+          message_id: proximoId,
+          from: ANA,
+          chat: { id: ANA.id, type: "private" },
+          voice: { file_id: "v2", duration: 75 },
+        },
+      },
+      { ...deps(), telegram: telegramComDownload, llm: llmVazio },
+    );
+    expect(telegram.ultima.texto).toBe(AUDIO_GRANDE);
+    expect(baixarArquivo).not.toHaveBeenCalled();
+
+    // Transcrição vazia avisa que não entendeu
+    await tratarAtualizacao(
+      {
+        update_id: proximoId++,
+        message: {
+          message_id: proximoId,
+          from: ANA,
+          chat: { id: ANA.id, type: "private" },
+          voice: { file_id: "v3", duration: 4 },
+        },
+      },
+      { ...deps(), telegram: telegramComDownload, llm: llmVazio },
+    );
+    expect(telegram.ultima.texto).toBe(AUDIO_NAO_ENTENDI);
+
+    // No grupo, áudio que não responde ao bot é ignorado (não baixa nem chama IA)
+    telegram.enviadas = [];
+    baixarArquivo.mockClear();
+    await tratarAtualizacao(
+      {
+        update_id: proximoId++,
+        message: {
+          message_id: proximoId,
+          from: ANA,
+          chat: { id: GRUPO, type: "group" },
+          voice: { file_id: "v4", duration: 4 },
+        },
+      },
+      { ...deps(), telegram: telegramComDownload, llm: llmVazio },
+    );
+    expect(baixarArquivo).not.toHaveBeenCalled();
+    expect(telegram.enviadas).toEqual([]);
   });
 });

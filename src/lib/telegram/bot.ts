@@ -1,15 +1,26 @@
 import { hojeEmSaoPaulo } from "@/lib/lancamento-rapido/datas";
-import { montarPrevia } from "@/lib/lancamento-rapido/previa";
+import { montarPrevia, type Previa } from "@/lib/lancamento-rapido/previa";
+import {
+  MAXIMO_AUDIO_BYTES,
+  MAXIMO_AUDIO_SEGUNDOS,
+  previaDoLlm,
+  type InterpretadorLlm,
+} from "@/lib/llm/esquema";
 import {
   AJUDA,
+  AUDIO_DESLIGADO,
+  AUDIO_GRANDE,
+  AUDIO_NAO_ENTENDI,
   CODIGO_NAO_VALE,
   COMO_LIGAR,
   DESCARTADA,
   LIGAR_SO_NO_PRIVADO,
+  LLM_INDISPONIVEL,
   NAO_E_SUA,
   PERGUNTA,
   RECUSADA,
   TENTATIVAS_DEMAIS,
+  cabecalhoDoAudio,
   lancado,
   ligado,
   linhasDaPrevia,
@@ -22,6 +33,7 @@ import type {
   AtualizacaoDoTelegram,
   BancoDoBot,
   BotaoApertado,
+  ContextoDoBot,
   MensagemDoTelegram,
   UsuarioDoTelegram,
 } from "./tipos";
@@ -43,6 +55,8 @@ export const LIMITES = {
 export interface DependenciasDoBot {
   banco: BancoDoBot;
   telegram: ApiDoTelegram;
+  /** Fallback para texto livre e transcrição de áudio, quando o parser não entende. */
+  llm?: InterpretadorLlm;
   /** O momento de agora (o "hoje" é o de São Paulo). */
   agora?: () => Date;
   /** O id de uma compra parcelada nova. */
@@ -71,14 +85,86 @@ function nomeNoTelegram(usuario: UsuarioDoTelegram): string {
   return usuario.username ? `${nome} (@${usuario.username})` : nome;
 }
 
+/** Monta a prévia (parser primeiro, LLM só de fallback) e envia com ✅/✏️. */
+async function processarTextoDeLancamento(
+  texto: string,
+  opcoes: {
+    mensagem: MensagemDoTelegram;
+    autor: UsuarioDoTelegram;
+    contexto: ContextoDoBot;
+    privado: boolean;
+    podeUsarLlm: boolean;
+    prefixo?: string;
+    deps: DependenciasDoBot;
+  },
+): Promise<void> {
+  const { mensagem, autor, contexto, privado, podeUsarLlm, prefixo = "", deps } = opcoes;
+  const { banco, telegram, llm } = deps;
+  const chat = mensagem.chat.id;
+  const agora = deps.agora?.() ?? new Date();
+  const hoje = hojeEmSaoPaulo(agora);
+
+  // Parser primeiro: instantâneo, offline e grátis
+  let previa: Previa = montarPrevia(texto, hoje, contexto.catalogo, {
+    euId: contexto.membroId,
+    contaPadraoId: null,
+  });
+
+  // No grupo, conversa não é lançamento — salvo se estiver respondendo ao bot
+  if (!privado && !podeUsarLlm && !pareceLancamento(texto, previa)) return;
+
+  if (previa.bloqueio !== null) {
+    const cabeFallbackLlm =
+      llm !== undefined &&
+      podeUsarLlm &&
+      (previa.bloqueio === "sem-valor" || previa.bloqueio === "valor-ambiguo");
+
+    if (cabeFallbackLlm) {
+      let resultadoLlm;
+      try {
+        resultadoLlm = await llm.interpretarTexto(texto, hoje, contexto.catalogo);
+      } catch {
+        await telegram.enviar(chat, `${prefixo}${LLM_INDISPONIVEL}`, { responderA: mensagem.message_id });
+        return;
+      }
+
+      if (resultadoLlm.status === "lancamento") {
+        previa = previaDoLlm(resultadoLlm.lancamento, contexto.membroId);
+      } else {
+        const resposta = resultadoLlm.motivo ?? textoDoBloqueio(previa.bloqueio, previa);
+        if (resposta) await telegram.enviar(chat, `${prefixo}${resposta}`, { responderA: mensagem.message_id });
+        return;
+      }
+    } else {
+      const resposta = textoDoBloqueio(previa.bloqueio, previa);
+      if (resposta) await telegram.enviar(chat, `${prefixo}${resposta}`, { responderA: mensagem.message_id });
+      return;
+    }
+  }
+
+  const linhas = linhasDaPrevia(previa, deps.novoParcelamento ?? (() => crypto.randomUUID()));
+  const id = await banco.guardarPrevia(autor.id, linhas);
+  if (!id) return; // o vínculo sumiu no meio do caminho
+  await telegram.enviar(chat, `${prefixo}${PERGUNTA}\n${textoDaPrevia(previa, linhas, contexto.catalogo, hoje)}`, {
+    responderA: mensagem.message_id,
+    botoes: [
+      [
+        { texto: "✅ Confirmar", dados: `ok:${id}` },
+        { texto: "✏️ Corrigir", dados: `fix:${id}` },
+      ],
+    ],
+  });
+}
+
 async function tratarMensagem(mensagem: MensagemDoTelegram, deps: DependenciasDoBot): Promise<void> {
-  const { banco, telegram } = deps;
+  const { banco, telegram, llm } = deps;
   const autor = mensagem.from;
   const texto = mensagem.text;
-  if (!autor || autor.is_bot || !texto) return;
+  const audio = mensagem.voice ?? mensagem.audio;
+  if (!autor || autor.is_bot || (!texto && !audio)) return;
   const privado = mensagem.chat.type === "private";
   const chat = mensagem.chat.id;
-  const comando = lerComando(texto);
+  const comando = texto ? lerComando(texto) : null;
 
   // Ligar o Telegram: "/vincular 123456", ou "/start 123456" (o link do app)
   if (comando && (comando.comando === "vincular" || (comando.comando === "start" && comando.resto !== ""))) {
@@ -122,31 +208,55 @@ async function tratarMensagem(mensagem: MensagemDoTelegram, deps: DependenciasDo
     return;
   }
 
-  const agora = deps.agora?.() ?? new Date();
-  const hoje = hojeEmSaoPaulo(agora);
-  // Quem mandou é quem pagou; a conta é a que o texto disser (o bot não tem a "de sempre")
-  const previa = montarPrevia(texto, hoje, contexto.catalogo, { euId: contexto.membroId, contaPadraoId: null });
+  const respondendoAoBot = mensagem.reply_to_message?.from?.is_bot === true;
 
-  // No grupo, conversa não é lançamento: só responde ao que parece um
-  if (!privado && !pareceLancamento(texto, previa)) return;
-
-  if (previa.bloqueio !== null) {
-    const resposta = textoDoBloqueio(previa.bloqueio, previa);
-    if (resposta) await telegram.enviar(chat, resposta, { responderA: mensagem.message_id });
+  // Áudio no Telegram → transcrição → mesmo fluxo (parser primeiro, LLM de fallback, sempre com ✅)
+  if (!texto && audio) {
+    // No grupo, só processa áudio se estiver respondendo ao bot (conversa comum nunca sai do grupo)
+    if (!privado && !respondendoAoBot) return;
+    if (audio.duration > MAXIMO_AUDIO_SEGUNDOS || (audio.file_size ?? 0) > MAXIMO_AUDIO_BYTES) {
+      await telegram.enviar(chat, AUDIO_GRANDE, { responderA: mensagem.message_id });
+      return;
+    }
+    if (!llm?.transcreverAudio || !telegram.baixarArquivo) {
+      await telegram.enviar(chat, AUDIO_DESLIGADO, { responderA: mensagem.message_id });
+      return;
+    }
+    let transcricao: string | null = null;
+    try {
+      const baixado = await telegram.baixarArquivo(audio.file_id, audio.mime_type ?? "audio/ogg");
+      if (!baixado) {
+        await telegram.enviar(chat, AUDIO_GRANDE, { responderA: mensagem.message_id });
+        return;
+      }
+      transcricao = await llm.transcreverAudio(baixado);
+    } catch {
+      await telegram.enviar(chat, LLM_INDISPONIVEL, { responderA: mensagem.message_id });
+      return;
+    }
+    if (!transcricao) {
+      await telegram.enviar(chat, AUDIO_NAO_ENTENDI, { responderA: mensagem.message_id });
+      return;
+    }
+    await processarTextoDeLancamento(transcricao, {
+      mensagem,
+      autor,
+      contexto,
+      privado,
+      podeUsarLlm: privado || respondendoAoBot,
+      prefixo: cabecalhoDoAudio(transcricao),
+      deps,
+    });
     return;
   }
 
-  const linhas = linhasDaPrevia(previa, deps.novoParcelamento ?? (() => crypto.randomUUID()));
-  const id = await banco.guardarPrevia(autor.id, linhas);
-  if (!id) return; // o vínculo sumiu no meio do caminho
-  await telegram.enviar(chat, `${PERGUNTA}\n${textoDaPrevia(previa, linhas, contexto.catalogo, hoje)}`, {
-    responderA: mensagem.message_id,
-    botoes: [
-      [
-        { texto: "✅ Confirmar", dados: `ok:${id}` },
-        { texto: "✏️ Corrigir", dados: `fix:${id}` },
-      ],
-    ],
+  await processarTextoDeLancamento(texto!, {
+    mensagem,
+    autor,
+    contexto,
+    privado,
+    podeUsarLlm: privado || respondendoAoBot,
+    deps,
   });
 }
 
@@ -179,7 +289,7 @@ async function tratarBotao(botao: BotaoApertado, deps: DependenciasDoBot): Promi
     return;
   }
 
-  // O texto da prévia já está na mensagem do bot: o ✅ só troca o "Lançar?"
+  // O texto da prévia já está na mensagem do bot: o ✅ só troca o "Lançar?" (preservando eventual transcrição)
   let gravados: number;
   try {
     gravados = await banco.confirmar(botao.from.id, previaId);
@@ -193,6 +303,8 @@ async function tratarBotao(botao: BotaoApertado, deps: DependenciasDoBot): Promi
   }
   await telegram.responderBotao(botao.id, "Lançado ✅");
   const texto = mensagem.text ?? "";
-  const semPergunta = texto.startsWith(`${PERGUNTA}\n`) ? texto.slice(PERGUNTA.length + 1) : texto;
-  await telegram.editar(chat, mensagem.message_id, lancado(semPergunta, gravados));
+  const marcador = `${PERGUNTA}\n`;
+  const indice = texto.indexOf(marcador);
+  const corpo = indice >= 0 ? texto.slice(indice + marcador.length) : texto;
+  await telegram.editar(chat, mensagem.message_id, lancado(corpo, gravados));
 }

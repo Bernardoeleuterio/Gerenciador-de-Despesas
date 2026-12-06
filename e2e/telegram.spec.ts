@@ -117,6 +117,38 @@ test("bot simulado: no grupo, conversa comum é ignorada e chip de exemplo lanç
   await expect(conversa).toContainText("R$ 50,00 · Delivery e restaurantes");
 });
 
+test("bot simulado: texto livre e áudio gravados na demo lançam só após ✅, sem chamada externa", async ({
+  page,
+  baseURL,
+}) => {
+  const paraFora: string[] = [];
+  page.on("request", (requisicao) => {
+    const url = new URL(requisicao.url());
+    if (url.protocol.startsWith("http") && url.origin !== new URL(baseURL!).origin) paraFora.push(url.href);
+  });
+
+  await page.goto("/telegram");
+  const conversa = page.getByRole("log", { name: "Conversa com o bot" });
+
+  // Texto livre com resposta gravada (fallback do parser)
+  await page.getByRole("button", { name: "paguei 89 e 90 de luz ontem no pix" }).click();
+  await expect(conversa).toContainText("R$ 89,90 · Contas da casa");
+  await expect(conversa).toContainText("ontem");
+  await page.getByRole("button", { name: "✅ Confirmar" }).click();
+  await expect(conversa).toContainText("✅ Lançado");
+
+  // Áudio simulado: mostra transcrição 🎤 e exige confirmação ✅
+  await page.getByRole("button", { name: "🎤 Áudio: farmácia" }).click();
+  await expect(conversa).toContainText('🎤 "comprei remédio na farmácia por trinta e dois e noventa"');
+  await expect(conversa).toContainText("R$ 32,90 · Saúde");
+  await page.getByRole("button", { name: "✅ Confirmar" }).click();
+
+  const lancados = page.getByRole("region", { name: "Lançados pelo bot" });
+  await expect(lancados).toContainText("farmácia");
+  await expect(lancados).toContainText("luz");
+  expect(paraFora).toEqual([]);
+});
+
 test("na demo, o webhook do Telegram não existe", async ({ request }) => {
   const resposta = await request.post("/api/telegram", { data: { update_id: 1 }, maxRedirects: 0 });
   expect(resposta.status()).toBe(404);

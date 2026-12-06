@@ -90,6 +90,15 @@ export const PERGUNTA = "Lançar?";
 export const DESCARTADA = "✏️ Descartado. Mande de novo, do jeito certo — por exemplo: 50 ifood ontem pix";
 export const NAO_E_SUA = "Essa prévia não está mais valendo, ou não é sua.";
 export const RECUSADA = "Não deu para lançar: o app recusou. Confira e mande de novo.";
+export const AUDIO_GRANDE = "Áudio longo demais: mande até 1 minuto (ou escreva o gasto).";
+export const AUDIO_NAO_ENTENDI = "Não consegui entender o áudio. Tente mandar de novo ou escrever, como em: 50 ifood";
+export const AUDIO_DESLIGADO =
+  "Áudio precisa da IA ligada no servidor. Por enquanto, escreva o gasto, como em: 50 ifood";
+export const LLM_INDISPONIVEL = "Não consegui interpretar agora. Mande no formato rápido, como em: 50 ifood";
+
+export function cabecalhoDoAudio(transcricao: string): string {
+  return `🎤 "${transcricao}"\n\n`;
+}
 
 export function lancado(textoDaPrevia: string, quantos: number): string {
   return `✅ ${quantos > 1 ? `Lançado, em ${quantos} parcelas` : "Lançado"}\n${textoDaPrevia}`;
