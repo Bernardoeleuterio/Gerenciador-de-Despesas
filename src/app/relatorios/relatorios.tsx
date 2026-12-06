@@ -14,6 +14,7 @@ import {
   type Familia,
   type Lancamento,
   type Membro,
+  type Recorrencia,
 } from "@/lib/dados";
 import { TODO_O_PERIODO, lancamentosEmCsv, nomeDoCsv } from "@/lib/exportar";
 import { comMaiuscula, formatarReais, nomeDoMes } from "@/lib/formato";
@@ -23,6 +24,7 @@ import { fraseDaVariacao, mesesDaEvolucao, periodoDoRelatorio } from "@/lib/rela
 import { agruparPorSemana, gastoPorMes, resumir } from "@/lib/resumo";
 import { AmostraListrada, BarrasDoRelatorio, type LinhaDoRelatorio } from "./barras-do-relatorio";
 import { GraficoDaEvolucao, TabelaDaEvolucao } from "./grafico-da-evolucao";
+import { PrevisaoNosRelatorios } from "./previsao-nos-relatorios";
 import { Semanas } from "./semanas";
 
 interface Dados {
@@ -31,6 +33,7 @@ interface Dados {
   categorias: Categoria[];
   membros: Membro[];
   contas: Conta[];
+  recorrencias: Recorrencia[];
   /** O mês na tela, `AAAA-MM`. */
   mes: string;
   /** Os lançamentos do período do relatório: a evolução, o mês e o anterior. */
@@ -60,14 +63,15 @@ async function buscarDados(pedido: string | null): Promise<Dados> {
   const repo = await obterRepositorio();
   const hoje = hojeEmSaoPaulo();
   const mes = pedido ?? mesDe(hoje);
-  const [familia, categorias, membros, contas, lancamentos] = await Promise.all([
+  const [familia, categorias, membros, contas, recorrencias, lancamentos] = await Promise.all([
     repo.familia(),
     repo.categorias(),
     repo.membros(),
     repo.contas(),
+    repo.recorrencias(),
     lancamentosDoRelatorio(mes, hoje),
   ]);
-  return { hoje, familia, categorias, membros, contas, mes, lancamentos };
+  return { hoje, familia, categorias, membros, contas, recorrencias, mes, lancamentos };
 }
 
 function estadoDoErro(erro: unknown): Estado {
@@ -334,6 +338,8 @@ export function TelaDosRelatorios() {
             <BarrasDoRelatorio id="relatorio-por-conta" titulo="Por conta ou cartão" linhas={porConta} total={total} />
           </>
         )}
+
+        <PrevisaoNosRelatorios lancamentos={dados.lancamentos} recorrencias={dados.recorrencias} hoje={hoje} />
 
         <section aria-labelledby="exportar" className="flex flex-col gap-2">
           <h3 id="exportar" className="text-sm font-medium text-zinc-500">

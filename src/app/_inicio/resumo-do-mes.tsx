@@ -1,9 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { botaoDiscreto } from "@/componentes/estilos";
 import type { Categoria, Lancamento, Membro } from "@/lib/dados";
-import { formatarReais } from "@/lib/formato";
+import { formatarReais, nomeDoMes } from "@/lib/formato";
+import type { ProjecaoSimples } from "@/lib/previsao";
 import { resumir, type Resumo } from "@/lib/resumo";
 
 /** Quantas categorias aparecem antes de "Mais N categorias". */
@@ -33,9 +35,10 @@ export function ResumoDoMes(props: {
   lancamentos: Lancamento[];
   categorias: Categoria[];
   membros: Membro[];
+  previsao?: ProjecaoSimples | null;
   entre?: ReactNode;
 }) {
-  const { lancamentos, categorias, membros, entre } = props;
+  const { lancamentos, categorias, membros, previsao, entre } = props;
   const [todas, setTodas] = useState(false);
 
   const resumo = resumir(lancamentos);
@@ -69,6 +72,18 @@ export function ResumoDoMes(props: {
           <p className="mt-1 text-[clamp(2.5rem,12vw,3rem)] leading-none font-semibold tracking-tight">
             {formatarReais(total)}
           </p>
+          {previsao && (
+            <p className="mt-2.5 text-sm text-zinc-600 dark:text-zinc-400">
+              No ritmo atual, {nomeDoMes(previsao.mes).split(" ")[0]} fecha em{" "}
+              <strong className="font-medium text-zinc-900 tabular-nums dark:text-zinc-100">
+                {formatarReais(previsao.totalProjetadoCentavos)}
+              </strong>
+              .{" "}
+              <Link href="/relatorios#previsao" className="underline hover:text-zinc-900 dark:hover:text-zinc-100">
+                Ver precisão
+              </Link>
+            </p>
+          )}
           {!temReceita && total > 0 && (
             <p className="mt-3 text-sm text-zinc-500">
               Lance o que entrou no mês, como{" "}

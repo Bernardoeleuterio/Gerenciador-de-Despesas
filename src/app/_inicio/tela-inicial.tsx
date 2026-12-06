@@ -32,6 +32,7 @@ import { hojeEmSaoPaulo } from "@/lib/lancamento-rapido";
 import { mesAnterior, mesDe, mesSeguinte } from "@/lib/meses";
 import { MODO } from "@/lib/modo";
 import { alertaDoOrcamento, limitesNoMes } from "@/lib/orcamento";
+import { projetarMesSimples } from "@/lib/previsao";
 import { ContasDoMes } from "./contas-do-mes";
 import { Doca } from "./doca";
 import { EditarLancamento } from "./editar-lancamento";
@@ -802,6 +803,7 @@ export function TelaInicial() {
             lancamentos={dados.lancamentos}
             categorias={dados.categorias}
             membros={dados.membros}
+            previsao={projetarMesSimples(dados.lancamentos, dados.recorrencias, dados.mes, dados.hoje)}
             entre={
               <>
                 {previstos.length > 0 && (
