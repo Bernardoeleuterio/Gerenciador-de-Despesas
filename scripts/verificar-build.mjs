@@ -143,7 +143,8 @@ export async function verificarBuild({ raiz, env, origem = () => undefined }) {
       algumArquivo ||= pasta.startsWith(".next");
       const texto = (await readFile(arquivo)).toString("latin1");
       for (const nome of regrasQuebradas(texto, regras)) {
-        achados.set(nome, [...(achados.get(nome) ?? []), relative(raiz, arquivo)]);
+        const caminho = relative(raiz, arquivo).replaceAll("\\", "/");
+        achados.set(nome, [...(achados.get(nome) ?? []), caminho]);
       }
     }
   }

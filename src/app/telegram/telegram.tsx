@@ -3,14 +3,16 @@
 import { useCallback, useEffect, useState } from "react";
 import { AvisoSemFamilia } from "@/componentes/aviso-sem-familia";
 import { mensagemDoErro, semFamilia } from "@/componentes/erros";
-import { aviso, botaoDiscreto, botaoPerigo, botaoPrincipal, cartao, cartaoLista } from "@/componentes/estilos";
-import { obterRepositorio, type CodigoTelegram, type Membro, type VinculoTelegram } from "@/lib/dados";
+import { botaoDiscreto, botaoPerigo, botaoPrincipal, cartao, cartaoLista } from "@/componentes/estilos";
+import { obterRepositorio, type Categoria, type CodigoTelegram, type Membro, type VinculoTelegram } from "@/lib/dados";
 import { MODO } from "@/lib/modo";
 import { codigoSeparado, codigoVenceu, comandoDeVincular, horaDeSaoPaulo } from "@/lib/telegram/codigo";
+import { BotSimulado } from "./bot-simulado";
 
 interface Dados {
   eu: Membro;
   membros: Membro[];
+  categorias: Categoria[];
   vinculos: VinculoTelegram[];
 }
 
@@ -22,8 +24,13 @@ type Estado =
 
 async function buscarDados(): Promise<Dados> {
   const repo = await obterRepositorio();
-  const [eu, membros, vinculos] = await Promise.all([repo.euMesmo(), repo.membros(), repo.vinculosTelegram()]);
-  return { eu, membros, vinculos };
+  const [eu, membros, categorias, vinculos] = await Promise.all([
+    repo.euMesmo(),
+    repo.membros(),
+    repo.categorias(),
+    repo.vinculosTelegram(),
+  ]);
+  return { eu, membros, categorias, vinculos };
 }
 
 function estadoDoErro(erro: unknown): Estado {
@@ -66,7 +73,7 @@ export function Telegram() {
     );
   }
 
-  const { eu, membros, vinculos } = estado.dados;
+  const { eu, membros, categorias, vinculos } = estado.dados;
   const meu = vinculos.some((vinculo) => vinculo.membroId === eu.id);
 
   return (
@@ -76,11 +83,7 @@ export function Telegram() {
         aperte ✅ Confirmar, e o gasto entra no app na hora — com o mesmo jeito de escrever do campo de lançamento.
       </p>
 
-      {MODO === "demo" && (
-        <p className={aviso}>
-          Na demonstração não há bot de verdade: o código sai igual ao da família, mas ninguém do outro lado o usa.
-        </p>
-      )}
+      {MODO === "demo" && <BotSimulado categorias={categorias} />}
 
       <GerarCodigo jaLigado={meu} />
 
