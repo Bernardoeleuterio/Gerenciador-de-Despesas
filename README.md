@@ -17,7 +17,7 @@ App para a família lançar gastos em segundos — digitando `50 ifood` — e ve
 
 <p align="center"><sub>Prints da demo, com dados fictícios.</sub></p>
 
-> 🚧 **Em desenvolvimento.** O MVP está pronto e no ar nas duas versões: o lançamento rápido, o mês na tela em tempo real, o login por convite, a demo pública com uma família de exemplo e o app instalável no celular. O controle do mês também: as receitas e o saldo, as contas fixas, o cartão de crédito com as parcelas e o orçamento por categoria, com as metas de economia. A análise também: os relatórios — os gráficos do mês, a evolução e a visão por semana —, o resumo do dia 1, a exportação em CSV e a busca, com filtros e tags. Na automação: bot no Telegram com o mesmo parser do app, simulador completo no navegador na demo, fallback de LLM (Gemini) para texto livre e áudio, e importação de extrato e fatura (CSV/OFX) com detecção de duplicados. A seguir, previsão do mês.
+> 🚧 **Em desenvolvimento.** O MVP está pronto e no ar nas duas versões: o lançamento rápido, o mês na tela em tempo real, o login por convite, a demo pública com uma família de exemplo e o app instalável no celular. O controle do mês também: as receitas e o saldo, as contas fixas, o cartão de crédito com as parcelas e o orçamento por categoria, com as metas de economia. A análise também: os relatórios — os gráficos do mês, a evolução e a visão por semana —, o resumo do dia 1, a exportação em CSV e a busca, com filtros e tags. A automação também está completa: bot no Telegram com o mesmo parser do app, simulador completo na demo, fallback de LLM (Gemini) para texto livre e áudio, importação de extrato e fatura (CSV/OFX) com detecção de duplicados e previsão do mês com registro de erro mês a mês. A seguir, a fase de robustez (auditoria e backup).
 
 ## Duas versões do mesmo código
 
@@ -193,6 +193,16 @@ Na tela *Importar*, dá para subir um extrato bancário ou uma fatura de cartão
 
 **O aceite:** importar uma fatura real sem duplicar o que já tinha sido lançado à mão. Em `e2e/importar.spec.ts`, o teste lança `50 ifood` à mão, importa uma fatura CSV com `IFOOD *IFOOD BR` (+1 dia, mesmo valor) e duas compras novas, salva o mapeamento do banco e confere que só as duas compras novas entram no mês — sem duplicar o iFood e sem requisições externas.
 
+## Previsão do mês
+
+No mês em andamento, a tela inicial mostra logo abaixo do gasto atual: ***"No ritmo atual, dezembro fecha em R$ X"***, com link direto para a seção *Previsão do mês* nos Relatórios (`src/lib/previsao.ts`):
+
+- **Projeção simples:** separa as contas fixas já vencidas (das `recorrencias`, como no ritmo do orçamento) dos gastos variáveis do dia a dia. Projeta apenas os variáveis pelo ritmo diário `(variáveis / dia) × dias restantes` e soma com o já pago, as parcelas futuras já lançadas no mês e as contas fixas ainda previstas — tudo calculado na hora em centavos inteiros, com os totais base saindo do `resumo.ts`.
+- **Modelo de série temporal (com 6+ meses fechados):** suavização exponencial dupla de Holt combinada com o perfil intra-mês (fração média gasta até o dia atual nos meses anteriores), puro em TypeScript e sem biblioteca externa, para comparar o erro contra a projeção simples nos mesmos meses.
+- **Erro do dia 15 mês a mês (sem vazamento futuro):** para cada mês fechado do histórico, reconstrói o que o app via no dia 15 (escondendo os gastos variáveis da segunda quinzena) e compara a previsão do dia 15 com o fechamento real em R$ e %, junto com o erro médio absoluto (MAE e MAPE).
+
+**O aceite:** o erro da previsão do dia 15 contra o fechamento real fica registrado mês a mês. Os testes em `src/lib/previsao.test.ts` provam o cálculo da projeção simples, o comparativo com série temporal a partir de 6 meses e o isolamento anti-vazamento do dia 15; em `e2e/previsao.spec.ts`, a tela inicial exibe a projeção exata e a tela *Relatórios* mostra a tabela mês a mês dos erros da família de exemplo.
+
 ## No celular, como app
 
 O app se instala direto do navegador, sem loja (é um PWA): ganha ícone na tela inicial e abre sem a barra do navegador.
@@ -313,7 +323,7 @@ src/app/api/telegram  o webhook do bot do Telegram (só no modo família)
 src/app/_inicio/  a tela do dia a dia: o resumo do dia 1, o mês em números, a lista dia a dia, a edição e o campo de lançamento
 src/componentes/  pedaços de tela usados em mais de um lugar
 src/proxy.ts      renova a sessão e manda para o login (modo família)
-src/lib/          regras e configuração, sem tela (modo.ts, resumo.ts, relatorios.ts, fechamento.ts, exportar.ts, busca.ts, tags.ts, cartao.ts, orcamento.ts, seguranca.ts)
+src/lib/          regras e configuração, sem tela (modo.ts, resumo.ts, relatorios.ts, fechamento.ts, exportar.ts, busca.ts, tags.ts, cartao.ts, orcamento.ts, previsao.ts, seguranca.ts)
 src/lib/dados/    a interface Repositorio, as duas implementações e a família de exemplo da demo
 src/lib/lancamento-rapido/  o parser do campo de lançamento ("50 ifood")
 src/lib/importar/ parsers de CSV e OFX, prévia com detecção de duplicados e mapeamentos salvos por banco
