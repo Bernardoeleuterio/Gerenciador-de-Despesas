@@ -17,7 +17,7 @@ App para a família lançar gastos em segundos — digitando `50 ifood` — e ve
 
 <p align="center"><sub>Prints da demo, com dados fictícios.</sub></p>
 
-> 🚧 **Em desenvolvimento.** O MVP está pronto e no ar nas duas versões: o lançamento rápido, o mês na tela em tempo real, o login por convite, a demo pública com uma família de exemplo e o app instalável no celular. O controle do mês também: as receitas e o saldo, as contas fixas, o cartão de crédito com as parcelas e o orçamento por categoria, com as metas de economia. A análise também: os relatórios — os gráficos do mês, a evolução e a visão por semana —, o resumo do dia 1, a exportação em CSV e a busca, com filtros e tags. E começou a automação: lançar pelo Telegram, com o mesmo jeito de escrever e um ✅ para confirmar. A seguir, o bot simulado dentro da demo.
+> 🚧 **Em desenvolvimento.** O MVP está pronto e no ar nas duas versões: o lançamento rápido, o mês na tela em tempo real, o login por convite, a demo pública com uma família de exemplo e o app instalável no celular. O controle do mês também: as receitas e o saldo, as contas fixas, o cartão de crédito com as parcelas e o orçamento por categoria, com as metas de economia. A análise também: os relatórios — os gráficos do mês, a evolução e a visão por semana —, o resumo do dia 1, a exportação em CSV e a busca, com filtros e tags. E começou a automação: lançar pelo Telegram, com o mesmo jeito de escrever e um ✅ para confirmar — e, na demo, um painel que simula o chat direto no navegador, sem servidor nem chave. A seguir, texto livre e áudio via LLM.
 
 ## Duas versões do mesmo código
 
@@ -155,10 +155,19 @@ Na versão da família, dá para lançar sem abrir o app: `50 ifood` para o bot 
 - **Ligar o Telegram:** na tela *Telegram*, cada pessoa gera um código de 6 dígitos, que vale 10 minutos e serve uma vez só, e manda `/vincular 123456` ao bot. Quem não ligou o Telegram é ignorado. O `/vincular` só vale na conversa com o bot (no grupo, o código ficaria à vista) e tem limite de tentativas — por pessoa e de todo mundo junto, para ninguém adivinhar um código entre um milhão.
 - **No grupo da família:** com o *privacy mode* desligado, o bot lê o grupo, mas só responde ao que parece um lançamento — que começa pelo valor (`50 ifood`) ou diz a categoria (`ifood 50`). "Chego em 10 minutos" não vira gasto. O ✅ de cada prévia é só de quem a mandou.
 - **Rate limit por chat:** 20 mensagens por minuto; passou disso, o bot fica quieto até a janela virar.
-- **Um webhook na própria app,** sem servidor a mais: o Telegram chama `/api/telegram` com um segredo no header `X-Telegram-Bot-Api-Secret-Token`, e sem ele nada é lido (a comparação é em tempo constante). Na demo, a rota nem existe; o bot simulado dela é a próxima etapa.
+- **Um webhook na própria app,** sem servidor a mais: o Telegram chama `/api/telegram` com um segredo no header `X-Telegram-Bot-Api-Secret-Token`, e sem ele nada é lido (a comparação é em tempo constante). Na demo, a rota nem existe (responde 404).
 - **No banco:** o webhook não tem a sessão de ninguém, então fala com o banco pela chave secreta — só no servidor — e só chama as funções `bot_*`, que só ela executa. Cada uma parte do usuário do Telegram e chega na família pelo vínculo; o ✅ grava como qualquer lançamento, com as FKs compostas e os `check` valendo. A prévia guarda os lançamentos prontos e vence em um dia; desligar o Telegram leva as que esperavam.
 
 **O aceite:** `50 ifood` mandado no Telegram aparece no app em menos de 5 segundos. No CI, contra o Supabase local, um teste gera o código no app, liga um Telegram de mentira pelo `/vincular`, manda `50 ifood`, aperta ✅ e cronometra até o lançamento aparecer no mês, buscado pelo app com o login da pessoa — só o Telegram é simulado; o banco e as funções do bot são os de verdade. Para quem está com o app aberto, ele chega pelo tempo real, como qualquer lançamento.
+
+### Bot simulado na demo
+
+Na demo, a tela *Telegram* abre um painel que imita o chat do Telegram rodando direto no navegador (`src/lib/telegram/simulador.ts`):
+
+- **O mesmo motor do bot real:** chama o próprio `tratarAtualizacao()` de `bot.ts`, trocando apenas o banco e a API do Telegram por uma implementação em memória ligada ao `RepositorioDemo`. Gastos, receitas, compras parceladas, tags, regras aprendidas e o filtro do grupo da família (alternando entre **Privado** e **Grupo da família**) se comportam do mesmo jeito.
+- **Lançamento real na demonstração:** ao apertar ✅ Confirmar, o lançamento entra no `RepositorioDemo`, aparece em *Lançados pelo bot* com link para o mês e passa a compor a lista e os relatórios da demo; ✏️ Corrigir descarta sem gravar.
+
+**O aceite:** o fluxo do bot dá para demonstrar sem bot, sem servidor e sem chave. Um teste de tela manda `50 ifood` no simulador, aperta ✅ Confirmar, confere o lançamento no mês da demo e falha se qualquer requisição sair do próprio app.
 
 ## No celular, como app
 
@@ -282,7 +291,7 @@ src/proxy.ts      renova a sessão e manda para o login (modo família)
 src/lib/          regras e configuração, sem tela (modo.ts, resumo.ts, relatorios.ts, fechamento.ts, exportar.ts, busca.ts, tags.ts, cartao.ts, orcamento.ts, seguranca.ts)
 src/lib/dados/    a interface Repositorio, as duas implementações e a família de exemplo da demo
 src/lib/lancamento-rapido/  o parser do campo de lançamento ("50 ifood")
-src/lib/telegram/ o bot: o que fazer com cada mensagem e botão, o que ele escreve, o banco (funções bot_*), a API do Telegram e o webhook
+src/lib/telegram/ o bot: o que fazer com cada mensagem e botão, o que ele escreve, o banco (funções bot_*), a API do Telegram, o webhook e o simulador da demo
 src/lib/supabase/ os clientes do Supabase: navegador (cookies) e servidor
 scripts/          o seed da família (npm run criar-familia), os prints do README (npm run prints), os ícones (npm run icones) e a trava do build
 supabase/         configuração e migrações do banco (Supabase CLI)
