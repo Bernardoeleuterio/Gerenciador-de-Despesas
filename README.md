@@ -17,7 +17,7 @@ App para a família lançar gastos em segundos — digitando `50 ifood` — e ve
 
 <p align="center"><sub>Prints da demo, com dados fictícios.</sub></p>
 
-> 🚧 **Em desenvolvimento.** O MVP está pronto e no ar nas duas versões: o lançamento rápido, o mês na tela em tempo real, o login por convite, a demo pública com uma família de exemplo e o app instalável no celular. O controle do mês também: as receitas e o saldo, as contas fixas, o cartão de crédito com as parcelas e o orçamento por categoria, com as metas de economia. A análise também: os relatórios — os gráficos do mês, a evolução e a visão por semana —, o resumo do dia 1, a exportação em CSV e a busca, com filtros e tags. E começou a automação: lançar pelo Telegram, com o mesmo jeito de escrever e um ✅ para confirmar — e, na demo, um painel que simula o chat direto no navegador, sem servidor nem chave. A seguir, texto livre e áudio via LLM.
+> 🚧 **Em desenvolvimento.** O MVP está pronto e no ar nas duas versões: o lançamento rápido, o mês na tela em tempo real, o login por convite, a demo pública com uma família de exemplo e o app instalável no celular. O controle do mês também: as receitas e o saldo, as contas fixas, o cartão de crédito com as parcelas e o orçamento por categoria, com as metas de economia. A análise também: os relatórios — os gráficos do mês, a evolução e a visão por semana —, o resumo do dia 1, a exportação em CSV e a busca, com filtros e tags. Na automação: bot no Telegram com o mesmo parser do app, simulador completo no navegador na demo e fallback de LLM (Gemini) para texto livre e áudio — sempre validado com Zod e só gravado depois do ✅. A seguir, importar extrato e fatura (CSV/OFX).
 
 ## Duas versões do mesmo código
 
@@ -169,6 +169,19 @@ Na demo, a tela *Telegram* abre um painel que imita o chat do Telegram rodando d
 
 **O aceite:** o fluxo do bot dá para demonstrar sem bot, sem servidor e sem chave. Um teste de tela manda `50 ifood` no simulador, aperta ✅ Confirmar, confere o lançamento no mês da demo e falha se qualquer requisição sair do próprio app.
 
+### Texto livre e áudio via LLM
+
+Quando alguém escreve solto (*"paguei 89 e 90 de luz ontem no pix"*, *"gastei oitenta reais no mercado"*) ou manda um áudio no Telegram, o bot recorre a um LLM (`src/lib/llm/`) — **sempre como fallback**, nunca no lugar do parser:
+
+- **Parser primeiro:** `50 ifood` continua sendo resolvido pelo parser determinístico na hora, offline e de graça, sem chamar o LLM. O modelo só entra quando o parser bloqueia por falta de valor ou ambiguidade (no grupo da família, apenas quando a mensagem responde ao bot — conversa comum nunca vai ao LLM).
+- **Schema fechado + Zod + confirmação:** a saída vem por *function calling* (`registrar_lancamento` ou `nao_entendi`) com a lista fechada de categorias e contas da família, e passa por validação estrita com Zod (`validarSaidaDoLlm()`) antes de virar prévia. Categoria inventada, categoria do tipo errado ou receita parcelada são recusadas. O texto do usuário vai isolado como dado (`<mensagem_do_usuario>`), nunca instrução, e **nada é gravado sem ✅ Confirmar**.
+- **Áudio do Telegram:** áudios de até 60 s e 2 MB são baixados via `getFile`, transcritos no Gemini (que aceita OGG/Opus nativamente) e passam pelo mesmo fluxo (parser → LLM se precisar → prévia mostrando `🎤 "<transcrição>"` e `✅`/`✏️`).
+- **Privacidade e plano gratuito:** usa a Gemini API via `fetch` puro (`GEMINI_API_KEY`, opcional e só no servidor). Como o plano gratuito do Google pode usar entradas para melhorar modelos, enviamos **apenas a frase/áudio, a data de hoje e os nomes das categorias e apelidos de contas** — zero nome da família, e-mail ou histórico. A chave vai no header (`x-goog-api-key`), nunca na URL nem nos logs.
+- **Na demo, LLM desligado:** sem chave, sem custo e sem abuso — o simulador em `/telegram` traz frases soltas e áudios de exemplo com respostas gravadas (`src/lib/llm/exemplos-demo.ts`), passando pelo mesmo validador Zod e pela mesma confirmação `✅`.
+- **Bench de frases reais:** `npm run bench:llm -- --rodadas 3` (`scripts/bench-llm.mjs`) mede o placar por campo (**tipo, valor, data e categoria**) e barreiras contra conversa comum e prompt injection.
+
+**O aceite:** 10 frases soltas viram 10 lançamentos corretos, nenhum gravado sem confirmação. Os testes em `src/lib/telegram/bot.test.ts` e `src/lib/llm/llm.test.ts` rodam as 10 frases soltas pelo fluxo real do bot e conferem que o banco fica vazio antes do `✅ Confirmar` e recebe os 10 lançamentos corretos depois; na demo, `e2e/telegram.spec.ts` testa texto livre e áudio gravados com zero requisições externas.
+
 ## No celular, como app
 
 O app se instala direto do navegador, sem loja (é um PWA): ganha ícone na tela inicial e abre sem a barra do navegador.
@@ -218,6 +231,7 @@ Abre em <http://localhost:3000>, em modo demo. Para o modo família, veja [Confi
 | `npm run build` | Build de produção, com a trava do build no fim |
 | `npm run icones` | Refaz os ícones do app a partir do desenho em `scripts/icones.mjs` |
 | `npm run criar-familia` | Cria a família e o convite do admin (uma vez, no modo família) |
+| `npm run bench:llm` | Mede o placar do LLM por campo (tipo, valor, data e categoria) com `GEMINI_API_KEY` |
 
 ## Configurando a versão da família
 
@@ -291,6 +305,7 @@ src/proxy.ts      renova a sessão e manda para o login (modo família)
 src/lib/          regras e configuração, sem tela (modo.ts, resumo.ts, relatorios.ts, fechamento.ts, exportar.ts, busca.ts, tags.ts, cartao.ts, orcamento.ts, seguranca.ts)
 src/lib/dados/    a interface Repositorio, as duas implementações e a família de exemplo da demo
 src/lib/lancamento-rapido/  o parser do campo de lançamento ("50 ifood")
+src/lib/llm/      fallback de LLM (Gemini, validação Zod, respostas gravadas da demo e bench)
 src/lib/telegram/ o bot: o que fazer com cada mensagem e botão, o que ele escreve, o banco (funções bot_*), a API do Telegram, o webhook e o simulador da demo
 src/lib/supabase/ os clientes do Supabase: navegador (cookies) e servidor
 scripts/          o seed da família (npm run criar-familia), os prints do README (npm run prints), os ícones (npm run icones) e a trava do build
